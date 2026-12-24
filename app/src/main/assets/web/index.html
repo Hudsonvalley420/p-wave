@@ -52,6 +52,8 @@ main{max-width:1080px;margin:auto;padding:20px 16px 48px}
 .seg label{position:relative;padding:8px 4px;min-height:44px;display:grid;place-content:center;text-align:center;cursor:pointer;font-weight:600;line-height:1.2;background:var(--card)}.seg input{position:absolute;opacity:0;width:1px!important;height:1px;min-height:0!important}
 .seg label:has(:checked){background:var(--acc);color:var(--accink)}.seg label:has(:focus-visible){outline:3px solid var(--ink);outline-offset:-3px}.seg small{font-weight:500;font-size:13px}
 label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line);border-radius:6px;padding:0 14px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}details[open]{padding-bottom:14px}
+.seg.six{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}@media(min-width:1000px){.seg.six{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.ink{flex:1 1 120px}#pairs button{width:48px;padding:0;border:2px solid var(--line)}input[type=color]{height:48px;padding:4px!important;cursor:pointer}.half{flex:1 1 130px}
 </style>
 <section id="p-send" class="two">
 <div class="stackv">
@@ -66,12 +68,22 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <div id="filebox" hidden class="stackv"><label class="btn"><input type="file" id="file" class="vh">Choose a file (up to 20 MB)</label><p id="fileinfo" class="dim">No file chosen.</p></div>
 <label class="f">Lock with<select id="lock"></select></label>
 <div id="passbox" hidden class="stackv"><label class="f">Passphrase<input id="pass" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="row"><button id="suggest">Suggest a strong one</button><span id="passnote" class="dim"></span></div></div>
-<div class="seg" role="radiogroup" aria-label="Speed" id="presets"></div>
+<div class="seg six" role="radiogroup" aria-label="Speed" id="presets"></div>
 <details><summary>Fine tuning</summary><div class="stackv">
 <label class="f"><span>Detail per code: <span id="v-ver"></span></span><input type="range" id="ver" min="8" max="40"></label>
 <label class="f"><span>Codes side by side: <span id="v-num"></span></span><input type="range" id="num" min="1" max="4"></label>
-<label class="f"><span>Changes per second: <span id="v-fps"></span></span><input type="range" id="fps" min="2" max="20"></label>
+<label class="f"><span>Changes per second: <span id="v-fps"></span></span><input type="range" id="fps" min="2" max="60"></label>
 <label class="row"><input type="checkbox" id="col"> Color: three codes stacked in one</label>
+</div></details>
+<details id="xp"><summary>Save as a video or GIF</summary><div class="stackv">
+<p class="dim">A looping copy to post, project on a wall or work into a piece of art. Anyone can film it, but only someone with the key can open it. A copy that's out there can't be taken back, so don't share its key later by accident.</p>
+<div class="seg" role="radiogroup" aria-label="File type"><label><input type="radio" name="xk" id="xk-gif" checked>GIF<small>exact copy</small></label><label><input type="radio" name="xk" id="xk-mp4">MP4<small>plays anywhere</small></label><label><input type="radio" name="xk" id="xk-webm">WebM<small>for websites</small></label></div>
+<div class="seg" role="radiogroup" aria-label="Look"><label><input type="radio" name="xl" id="xl-bw" checked>Two colors<small>survives reposting</small></label><label><input type="radio" name="xl" id="xl-col">Full color<small>3 times as dense</small></label></div>
+<div class="stackv" id="inks"><div class="row" id="pairs" role="group" aria-label="Ready-made color pairs"></div><div class="row"><label class="f ink">Squares<input type="color" id="ink" value="#000000"></label><label class="f ink">Background<input type="color" id="paper" value="#ffffff"></label></div><p id="inkmsg" class="err" hidden></p></div>
+<div class="row"><label class="f half">Shape<select id="xshape"><option value="wide">Wide</option><option value="tall">Tall</option></select></label><label class="f half">Size<select id="xsize"><option value="720">Small, 720</option><option value="1080" selected>Medium, 1080</option><option value="2160">Large, 2160</option></select></label></div>
+<p id="xest" aria-live="polite"></p>
+<div class="row"><button class="go" id="xgo">Make the file</button><button id="xstop" hidden>Cancel</button></div>
+<div class="bar" id="xbar" hidden><i id="xfill"></i></div><p id="xmsg" aria-live="polite" hidden></p>
 </div></details>
 </div>
 </section>
@@ -90,9 +102,10 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <div id="view" hidden><video id="vid" playsinline muted></video></div>
 <div class="row"><button class="go" id="cam">Open camera</button><label class="btn"><input type="file" id="load" class="vh" accept="video/*,image/*">Load a video or picture</label></div>
 <p id="camerr" class="err" hidden></p>
+<details id="cams"><summary>Camera options</summary><label class="row"><input type="checkbox" id="fast"> <span>Ask for 60 pictures a second. Try it with Turbo and Surge in good light. It uses more battery.</span></label></details>
 </div>
 <div class="stackv">
-<div id="prog" class="stackv"><div class="big" id="pct">0%</div><div class="bar"><i id="fill"></i></div><p id="stat" class="dim" aria-live="polite">Nothing received yet. Missed frames are fine: it keeps collecting until it has enough.</p></div>
+<div id="prog" class="stackv"><div class="big" id="pct">0%</div><div class="bar"><i id="fill"></i></div><p id="stat" class="dim" aria-live="polite">Nothing received yet. Missed frames are fine: it keeps collecting until it has enough.</p><p id="tech" class="dim" hidden></p></div>
 <div id="need" class="res stackv" hidden><h2>All received, still locked</h2><p id="needmsg"></p><form id="unlock" class="stackv"><label class="f">Passphrase<input id="pass-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="go">Unlock</button></form><p id="needErr" class="err" hidden></p><div class="row"><button id="drop">Discard it</button></div></div>
 <div id="newkey" class="res stackv" hidden><h2>This is a circle key</h2><p id="nkmsg"></p><div class="row"><button class="go" id="nkadd">Add this key</button><button id="nkno">Ignore</button></div></div>
 <div id="result" class="res stackv" hidden><h2 id="rname"></h2><p id="rinfo" class="dim"></p><div id="rbody"></div><div class="row"><button class="go" id="save">Save file</button><button id="copy" hidden>Copy text</button><button id="again">Receive another</button></div><p id="savemsg" aria-live="polite" hidden></p></div>
@@ -123,6 +136,7 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 #aim{font-weight:600;min-height:3em;display:flex;align-items:center}#aim.ok{color:#8ff0a4}
 #panel button{background:#3a171b;border-color:#5a282c;color:#fff1df}#panel .go{background:#ffcf33;border-color:#ffcf33;color:#2a0d10;min-height:56px;font-size:19px}
 #panel .bar{background:#5a282c}#panel .bar i{background:#ffcf33}#live .row{justify-content:space-between;align-items:baseline;gap:4px 14px}#lrate{font:700 30px/1 "Barlow Condensed",sans-serif;color:#ffcf33}
+.slide{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px!important}.slide input{position:absolute;opacity:0;width:1px;height:1px}.slide i{flex:none;width:52px;height:30px;border-radius:15px;background:#5a282c;position:relative;transition:background .15s}.slide i::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff1df;transition:transform .15s}.slide :checked+i{background:#ffcf33}.slide :checked+i::after{transform:translateX(22px);background:#2a0d10}.slide.on i{background:#3ddc62}.slide :focus-visible+i{outline:3px solid #fff1df;outline-offset:2px}
 #panel label{font-size:15px;min-height:32px;flex-wrap:nowrap}
 @media(orientation:landscape){#eye{grid-template:minmax(0,1fr)/minmax(0,1fr) clamp(190px,24vw,300px)}#panel{padding:12px 14px;overflow-y:auto}#aim{min-height:4.5em}}
 </style>
@@ -132,9 +146,11 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <div id="live" class="stackv" hidden><div class="row"><b class="big" id="lpct">0%</b><span id="lrate"></span></div><div class="bar"><i id="lfill"></i></div><span id="leta"></span></div>
 <button class="go" id="start">Start receiving</button>
 <label class="row" id="autobox"><input type="checkbox" id="auto"> Start by itself once lined up</label>
+<label class="slide"><input type="checkbox" id="stand" role="switch"><i aria-hidden="true"></i><span id="standtxt">Phone is on a stand</span></label>
 <button id="shut">Close</button></div>
 </div>
 <script src="codec.js"></script>
+<script src="export.js"></script>
 <script src="app.js"></script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>

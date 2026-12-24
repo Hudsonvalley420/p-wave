@@ -63,17 +63,18 @@ $('secret-paste').addEventListener('paste', e => { const f = [...(e.clipboardDat
 $('scankey').onclick = () => openCam('key');
 
 /* ---------- writer ---------- */
-const PRE = [['Steady', 14, 1, 8, false], ['Normal', 22, 2, 10, false], ['Fast', 30, 2, 12, false], ['Color', 25, 2, 10, true], ['Turbo', 25, 2, 15, true]];
+const PRE = [['Steady', 14, 1, 8, false], ['Normal', 22, 2, 10, false], ['Fast', 30, 2, 12, false], ['Color', 25, 2, 10, true], ['Turbo', 25, 2, 15, true], ['Surge', 27, 2, 16, true]];
 let pick = N ? 4 : 1; try { const p = localStorage.getItem('semaphore.speed'); if (p !== null && PRE[p]) pick = +p; } catch {}
+let tune = null; try { tune = JSON.parse(localStorage.getItem('semaphore.tune')); } catch {} // the person's own slider settings, if those were used last
 const Q = 4; // white margin, in modules
 let box = null, label = '', sender = null, seq = 0, job = 0, timer = 0, last = 0, grid = [1, 1], lit = null, file = null;
-$('presets').append(...PRE.map(([n, v, c, f, col], i) => { const r = el('input', { type: 'radio', name: 'pre', id: 'pre-' + i, checked: i === pick }); r.onchange = () => { preset(i); try { localStorage.setItem('semaphore.speed', i); } catch {} }; return el('label', {}, r, n, el('small', { textContent: Math.round((C.capacity(v) - C.POVER) * c * f * (col ? 3 : 1) / 1e3) + ' KB/s' })); }));
+$('presets').append(...PRE.map(([n, v, c, f, col], i) => { const r = el('input', { type: 'radio', name: 'pre', id: 'pre-' + i, checked: !tune && i === pick }); r.onchange = () => { preset(i); try { localStorage.setItem('semaphore.speed', i); localStorage.removeItem('semaphore.tune'); } catch {} }; return el('label', {}, r, n, el('small', { textContent: Math.round((C.capacity(v) - C.POVER) * c * f * (col ? 3 : 1) / 1e3) + ' KB/s' })); }));
 function preset(i) { const [, v, n, f, c] = PRE[i]; $('ver').value = v; $('num').value = n; $('fps').value = f; $('col').checked = c; tuned(); }
 const dials = () => ({ v: +$('ver').value, n: +$('num').value, fps: +$('fps').value, col: $('col').checked });
 /* anything that fits in one code gets the smallest single black and white one */
 function cfg() { const c = dials(); if (box && box.length + C.POVER <= C.capacity(c.v)) { while (c.v > 5 && box.length + C.POVER <= C.capacity(c.v - 1)) c.v--; c.n = 1; c.col = false; } return c; }
 function tuned() { const c = dials(); $('v-ver').textContent = size(C.capacity(c.v)); $('v-num').textContent = c.n; $('v-fps').textContent = c.fps; rebuild(); }
-for (const i of ['ver', 'num', 'fps', 'col']) $(i).addEventListener('input', () => { document.querySelectorAll('[name=pre]').forEach(r => { r.checked = false; }); tuned(); });
+for (const i of ['ver', 'num', 'fps', 'col']) $(i).addEventListener('input', () => { document.querySelectorAll('[name=pre]').forEach(r => { r.checked = false; }); tuned(); try { localStorage.setItem('semaphore.tune', JSON.stringify(dials())); } catch {} });
 function queue() { clearTimeout(timer); timer = setTimeout(encode, 250); }
 async function encode() {
   const me = ++job; say($('senderr')); const lk = $('lock').value, isFile = $('w-file').checked;
@@ -85,12 +86,12 @@ async function encode() {
     const b = await C.seal(meta, data, lock); if (me !== job) return; box = b; rebuild();
   } catch (e) { if (me === job) { blank(''); say($('senderr'), "Couldn't prepare that: " + e.message); } }
 }
-function blank(msg) { box = sender = null; $('est').textContent = msg; $('still').hidden = true; $('full').disabled = true; const c = $('code'); c.width = c.width; }
+function blank(msg) { box = sender = null; $('est').textContent = msg; $('still').hidden = true; $('full').disabled = true; xshow(); const c = $('code'); c.width = c.width; }
 function rebuild() {
   if (!box) return; const c = cfg(); sender = new C.Sender(box, C.capacity(c.v), c.n); seq = 0; $('full').disabled = false;
   const per = c.n * (c.col ? 3 : 1), need = C.need(sender.K), rate = per * c.fps * sender.B;
   $('est').textContent = sender.K === 1 ? `${size(box.length)}, locked with ${label}. One clear look is enough.` : `${size(box.length)}, locked with ${label}. About ${dur(need / per / c.fps)} at best (${size(rate)} a second), longer when frames are missed.`;
-  $('barinfo').textContent = $('est').textContent.split('. ')[1]; $('still').hidden = need > 24; resize(); lit = null;
+  $('barinfo').textContent = $('est').textContent.split('. ')[1]; $('still').hidden = need > 24; resize(); lit = null; xshow();
 }
 function paint(cv, codes, cols, rows, col, s) {
   const n = codes[0].n, W = cols * (n + Q) + Q, H = rows * (n + Q) + Q, im = new ImageData(W, H), px = new Uint32Array(im.data.buffer).fill(0xFFFFFFFF);
@@ -129,6 +130,26 @@ $('still').onclick = async () => {
   while (!r.done) { const p = s.packet(i++); r.add(C.Receiver.parse(p)); codes.push(C.qr(p, v)); }
   const cols = Math.ceil(Math.sqrt(codes.length)), cv = document.createElement('canvas'); paint(cv, codes, cols, Math.ceil(codes.length / cols), false, 6);
   cv.toBlob(b => save('p-wave.png', b, $('senderr')), 'image/png');
+};
+
+/* ---------- video and GIF ---------- */
+let making = 0;
+const xo = () => { const c = cfg(), col = $('xl-col').checked && !(c.n === 1 && box && box.length + C.POVER <= C.capacity(c.v)); return { kind: ['gif', 'mp4', 'webm'].find(k => $('xk-' + k).checked), v: c.v, n: c.n, fps: c.fps, col, tall: $('xshape').value === 'tall', long: +$('xsize').value, ink: $('ink').value, paper: $('paper').value }; };
+function xshow() {
+  if (!$('xp').open || making) return; $('inks').hidden = $('xl-col').checked; const bad = $('xl-col').checked ? '' : self.Export.readable($('ink').value, $('paper').value);
+  say($('inkmsg'), bad === 'dark' ? 'Make the squares darker than the background, or cameras won’t find the code.' : bad === 'close' ? 'Those two colors are too close for a camera to tell apart.' : '');
+  if (!box) { $('xest').textContent = 'Add a note or file first.'; $('xgo').disabled = true; return; }
+  const e = self.Export.estimate(box, xo()), big = e.bytes > 250e6; $('xgo').disabled = !!bad || big;
+  $('xest').textContent = `${e.w} by ${e.h}, ${e.frames === 1 ? 'one still picture' : dur(e.secs) + ' per loop'}, about ${size(Math.round(e.bytes))}. ` + (big ? 'That’s too big to make here. Use a smaller file, a smaller size, or full color.' : $('xl-col').checked ? 'Keep the original file: if a site shrinks it, full color stops working.' : 'Holds up well when sites squash it.');
+}
+for (const i of ['xk-gif', 'xk-mp4', 'xk-webm', 'xl-bw', 'xl-col', 'ink', 'paper', 'xshape', 'xsize']) $(i).addEventListener('input', xshow); $('xp').addEventListener('toggle', xshow);
+$('pairs').append(...[['Black on white', '#000000', '#ffffff'], ['Wine on cream', '#7a1020', '#fff1d6'], ['Plum on gold', '#4a0d5e', '#ffd97a'], ['Navy on ice', '#0b2a5b', '#d8f1ff'], ['Forest on lime', '#0f3d2a', '#d9f26b'], ['Ink on coral', '#26120f', '#ff9c84']].map(([n, i, p]) => { const b = el('button', { title: n, ariaLabel: n, onclick() { $('ink').value = i; $('paper').value = p; xshow(); } }); b.style.background = `linear-gradient(135deg, ${i} 50%, ${p} 50%)`; return b; }));
+$('xstop').onclick = () => { making = 0; };
+$('xgo').onclick = async () => {
+  const o = xo(), id = making = Date.now(); $('xgo').disabled = true; $('xstop').hidden = $('xbar').hidden = false; $('xfill').style.width = 0; say($('xmsg'), 'Making it. Keep this open.'); awake(true);
+  try { const b = await self.Export.make(box, o, p => { $('xfill').style.width = p * 100 + '%'; return making === id; }); if (b) await save('p-wave.' + o.kind, b, $('xmsg')); else say($('xmsg'), 'Cancelled.'); }
+  catch (e) { say($('xmsg'), 'Couldn’t make it: ' + e.message); }
+  making = 0; $('xstop').hidden = $('xbar').hidden = true; awake(false); xshow();
 };
 
 /* ---------- saving ---------- */
@@ -179,17 +200,19 @@ function makePool() {
 const shrink = (w, h) => Math.min(1, 1920 / Math.max(w, h)); // 4K film is cropped at full detail, then brought down to a size that reads quickly
 function grab(src, x, y, w, h, k) { const a = Math.round(w * k), b = Math.round(h * k); if (shot.width !== a || shot.height !== b) { shot.width = a; shot.height = b; } sg.drawImage(src, x, y, w, h, 0, 0, a, b); return sg.getImageData(0, 0, a, b); }
 async function frame(ws) {
-  const w = ws.find(x => !x.busy), W = vid.videoWidth, H = vid.videoHeight; if (!w || !W) return; const now = performance.now();
-  const r = roi && frames++ % 12 ? roi : null, ox = r?.x || 0, oy = r?.y || 0, cw = r?.w || W, ch = r?.h || H, k = shrink(cw, ch), me = run; w.busy = true;
+  const w = ws.find(x => !x.busy), W = vid.videoWidth, H = vid.videoHeight; if (!w || !W) return; const now = performance.now(); tally.read++;
+  const r = roi && (locked || frames++ % 12) ? roi : null, ox = r?.x || 0, oy = r?.y || 0, cw = r?.w || W, ch = r?.h || H, k = shrink(cw, ch), me = run; w.busy = true;
   let found = []; try { found = await w.scan(grab(vid, ox, oy, cw, ch, k), false); } catch (e) { say($('camerr'), e.message); } w.busy = false; if (!running || me !== run) return;
   if (vid.videoWidth !== W || vid.videoHeight !== H) { roi = null; return; } // the phone was turned: what was found belongs to the old shape
   if (found.length) {
     miss = 0; const xs = [], ys = []; for (const f of found) for (const p of [f.pos.topLeft, f.pos.topRight, f.pos.bottomLeft, f.pos.bottomRight]) { xs.push(p.x / k + ox); ys.push(p.y / k + oy); }
-    let a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys); if (roi && !(r === null && found.length >= shown)) { a = Math.min(a, roi.a); b = Math.max(b, roi.b); c = Math.min(c, roi.c); d = Math.max(d, roi.d); }
+    let a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys); if (locked && roi) return seen(found, now, k, ox, oy, me);
+    if (roi && !(r === null && found.length >= shown)) { a = Math.min(a, roi.a); b = Math.max(b, roi.b); c = Math.min(c, roi.c); d = Math.max(d, roi.d); }
     const m = Math.max(b - a, d - c) * 0.06 + 12, x = Math.max(0, Math.floor(a - m)), y = Math.max(0, Math.floor(c - m)); roi = { a, b, c, d, x, y, w: Math.min(W, Math.ceil(b + m)) - x, h: Math.min(H, Math.ceil(d + m)) - y };
-  } else if (++miss > 8) roi = null;
-  if (stream) aim(found, now, k, ox, oy); for (const f of found) if (running && me === run) take(f.bytes);
+  } else if (++miss > 8 && !locked) roi = null;
+  seen(found, now, k, ox, oy, me);
 }
+function seen(found, now, k, ox, oy, me) { if (stream) aim(found, now, k, ox, oy); for (const f of found) if (running && me === run) take(f.bytes); }
 /* ---- aiming: what the camera sees, against how many codes the sender says it is showing ---- */
 const VER = new Map(Array.from({ length: 40 }, (_, i) => [C.capacity(i + 1), i + 1]));
 let past = [], shown = 0, goodSince = 0, marks = null, buzzed = false;
@@ -203,9 +226,11 @@ function aim(found, now, k, ox, oy) {
   }
   /* codes that lie across the short side of the picture have no room to get bigger: turning helps, moving closer doesn't */
   const X = at.flatMap(a => a.c.map(p => p[0])), Y = at.flatMap(a => a.c.map(p => p[1])), bw = Math.max(...X) - Math.min(...X), bh = Math.max(...Y) - Math.min(...Y), across = vid.videoWidth < vid.videoHeight ? bw > bh * 1.2 : bh > bw * 1.2;
-  if (at.length) past.push({ t: now, across, n: at.length, dot: Math.min(...at.map(a => a.dot)), col: at.some(a => a.n > 1) });
-  past = past.filter(p => now - p.t < 1500); const near = past.filter(p => now - p.t < 500), most = Math.max(0, ...near.map(p => p.n)), want = Math.max(1, shown), dot = Math.max(0, ...near.map(p => p.dot)), small = dot < (near.some(p => p.col) ? 5 : 3), good = most >= want && !small, turn = near.at(-1)?.across;
-  goodSince = good ? goodSince || now : 0;
+  if (at.length) past.push({ t: now, across, all: at.length >= Math.max(1, shown) && at.every(a => a.n >= 3), n: at.length, dot: Math.min(...at.map(a => a.dot)), col: at.some(a => a.n > 1) });
+  past = past.filter(p => now - p.t < 1500); const near = past.filter(p => now - p.t < 500), most = Math.max(0, ...near.map(p => p.n)), want = Math.max(1, shown), dot = Math.max(0, ...near.map(p => p.dot)), small = dot < (near.some(p => p.col) ? 5 : 3) && near.filter(p => p.all).length < near.length / 2, // small squares are fine if every layer reads anyway
+     good = most >= want && !small, turn = near.at(-1)?.across;
+  goodSince = good ? goodSince || now : 0; if (dot) tally.dot = dot;
+  if ($('stand').checked && phase !== 'key') { if (!locked && goodSince && now - goodSince > 700 && now > lockTry && at.length >= want) { const m = Math.max(bw, bh) * 0.08 + 16, x = Math.max(0, Math.floor(Math.min(...X) - m)), y = Math.max(0, Math.floor(Math.min(...Y) - m)); roi = { a: Math.min(...X), b: Math.max(...X), c: Math.min(...Y), d: Math.max(...Y), x, y, w: Math.min(vid.videoWidth, Math.ceil(Math.max(...X) + m)) - x, h: Math.min(vid.videoHeight, Math.ceil(Math.max(...Y) + m)) - y }; lockOn(true); } else if (locked && !past.length) { lockOn(false); roi = null; lockTry = now + 2500; } } // wait a little before trying again
   if (at.length) marks = { t: now, at }; draw(marks && now - marks.t < 350 ? marks.at : [], good);
   let msg = '', ok = false;
   if (phase === 'key') msg = near.length ? "That's a file or note, not a key." : 'Point at the key code on the other device.';
@@ -228,7 +253,7 @@ function rates(now, lost) {
   $('lrate').textContent = size(Math.round(rate)) + '/s'; $('leta').textContent = !left ? 'Filling the last gaps' : !lost && rate > 200 ? `About ${dur(left / rate)} to go` : 'Waiting for the code';
 }
 function begin() {
-  if (!stream || phase !== 'aim') return; phase = 'go'; past = []; news = []; since = 0; buzzed = true; $('start').hidden = $('autobox').hidden = true; $('live').hidden = false; $('lrate').textContent = $('leta').textContent = ''; buzz(40);
+  if (!stream || phase !== 'aim') return; phase = 'go'; tally = fresh(); past = []; news = []; since = 0; buzzed = true; $('start').hidden = $('autobox').hidden = true; $('live').hidden = false; $('lrate').textContent = $('leta').textContent = ''; buzz(40);
   screenMode('receive'); try { screen.orientation.lock(screen.orientation.type).catch(() => {}); } catch {} // keep the view from spinning mid-transfer
 }
 /* ---- taking in codes ---- */
@@ -241,10 +266,10 @@ function offerKey(q) {
 function take(bytes) {
   const key = keyIn(bytes); if (key) return offerKey(key);
   const q = C.Receiver.parse(bytes); if (!q || got || (stream && phase !== 'go')) return;
-  const now = performance.now(); $('camerr').hidden = true; if (rx.session !== q.session) spent = since = 0; if (!rx.add(q)) return; since ||= now; news.push(now);
+  const now = performance.now(); $('camerr').hidden = true; if (rx.session !== q.session) spent = since = 0; if (!rx.add(q)) return; since ||= now; news.push(now); tally.lo = Math.min(tally.lo, q.seq); tally.hi = Math.max(tally.hi, q.seq); tally.got++;
   const s = (spent + now - since) / 1000, p = rx.progress; if (stream && !rx.done) return; // the camera view has its own readout
   $('pct').textContent = Math.floor(p * 100) + '%'; $('fill').style.width = p * 100 + '%';
-  if (rx.done) { got = rx.done; $('stat').textContent = `${size(got.length)} received${!stream ? ' from the recording' : s > 0.5 ? ` in ${dur(s)} (${size(Math.round(got.length / s))} a second)` : ''}.`; if (stream) buzz(250); stopCam(); unlock(); }
+  if (rx.done) { got = rx.done; $('stat').textContent = `${size(got.length)} received${!stream ? ' from the recording' : s > 0.5 ? ` in ${dur(s)} (${size(Math.round(got.length / s))} a second)` : ''}.`; say($('tech'), details()); if (stream) buzz(250); stopCam(); unlock(); }
   else if (rx.seen.size >= C.need(rx.K)) $('stat').textContent = `${rx.seen.size} pieces. Nearly there, filling the last gaps.`;
   else $('stat').textContent = `${rx.seen.size} pieces of about ${C.need(rx.K)}.`;
 }
@@ -267,11 +292,11 @@ $('save').onclick = () => { const z = inClaude && !OK.has(ext(out.name)); save(z
 $('copy').onclick = async () => { try { await copyText(out.text); say($('savemsg'), 'Copied.'); } catch { say($('savemsg'), 'Copying was blocked. Select the text instead.'); } };
 $('unlock').onsubmit = e => { e.preventDefault(); unlock($('pass-in').value); };
 $('nkadd').onclick = async () => { $($('p-keys').hidden ? 'stat' : 'keymsg').textContent = await addKey(nk.key, nk.name); nk = null; $('newkey').hidden = true; if (got && $('result').hidden) unlock(); }; $('nkno').onclick = () => { $('newkey').hidden = true; nk = null; };
-function clear() { rx.reset(); got = out = null; roi = null; $('result').hidden = $('need').hidden = true; $('pass-in').value = ''; $('pct').textContent = '0%'; $('fill').style.width = 0; $('lpct').textContent = '0%'; $('lfill').style.width = 0; spent = since = 0; $('stat').textContent = 'Nothing received yet.'; }
+function clear() { say($('tech')); rx.reset(); got = out = null; roi = null; $('result').hidden = $('need').hidden = true; $('pass-in').value = ''; $('pct').textContent = '0%'; $('fill').style.width = 0; $('lpct').textContent = '0%'; $('lfill').style.width = 0; spent = since = 0; $('stat').textContent = 'Nothing received yet.'; }
 $('drop').onclick = clear;
 $('again').onclick = () => { clear(); openCam('aim'); };
 function stopCam() {
-  const live = !!stream; running = false; run++; stream?.getTracks().forEach(t => t.stop()); stream = null; vid.pause(); vid.srcObject = null; if (vid.src) { URL.revokeObjectURL(vid.src); vid.removeAttribute('src'); }
+  const live = !!stream; lockOn(false); running = false; run++; stream?.getTracks().forEach(t => t.stop()); stream = null; vid.pause(); vid.srcObject = null; if (vid.src) { URL.revokeObjectURL(vid.src); vid.removeAttribute('src'); }
   if (since) spent += performance.now() - since; since = 0; $('view').hidden = true; awake(false);
   if (live || !$('eye').hidden) { $('eye').hidden = true; document.body.style.overflow = ''; screenMode('off'); try { screen.orientation.unlock(); } catch {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   const part = rx.session != null && !rx.done; if (part) { const p = rx.progress * 100; $('pct').textContent = Math.floor(p) + '%'; $('fill').style.width = p + '%'; } $('cam').textContent = part ? 'Open camera to carry on' : 'Open camera'; if (part && live) $('stat').textContent = `${rx.seen.size} pieces of about ${C.need(rx.K)}. Paused, nothing is lost.`;
@@ -282,7 +307,7 @@ async function pumpVid() {
   let held = false; const resume = () => { if (held && running && me === run) { held = false; vid.play().catch(() => {}); } };
   /* a recording waits for the readers, so no frame is skipped; a live camera can't wait */
   const next = () => {
-    if (!running || me !== run) return; frame(ws).then(film ? resume : () => {});
+    if (!running || me !== run) return; tally.seen++; frame(ws).then(film ? resume : () => {});
     if (film && !ws.some(x => !x.busy) && !vid.ended) { held = true; vid.pause(); }
     vid.requestVideoFrameCallback ? vid.requestVideoFrameCallback(next) : requestAnimationFrame(next);
   };
@@ -294,25 +319,46 @@ async function openCam(want) {
   $('lens').prepend(vid); $('eye').hidden = false; document.body.style.overflow = 'hidden'; screenMode('camera'); if (!N) $('eye').requestFullscreen?.().catch(() => {}); $('shut').focus(); const me = ++run;
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotAllowedError' });
-    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: $('fast').checked ? 60 : 30 } } });
     if (me !== run) return s.getTracks().forEach(t => t.stop()); // closed while the camera was still opening
     stream = s; vid.srcObject = s; vid.loop = false; vid.playbackRate = 1; await vid.play(); pumpVid();
   } catch (e) { if (me !== run) return; stopCam(); err.hidden = false; err.textContent = e.name === 'NotFoundError' ? 'No camera found on this device.' : e.name === 'NotAllowedError' && N ? "P-Wave isn't allowed to use the camera. Turn it on in Android Settings, Apps, P-Wave, Permissions." : e.name === 'NotAllowedError' ? "The camera isn't available here. If you're in the Claude app, open this page in Chrome or Safari and allow the camera. Or use a picture or video instead." : "The camera didn't start: " + e.message; }
 }
+const fresh = () => ({ t: performance.now(), seen: 0, read: 0, got: 0, lo: Infinity, hi: -1, dot: 0 }); let tally = fresh();
+/* what held a transfer back, in one line */
+function details() {
+  if (!stream) return ''; const s = Math.max(0.5, (performance.now() - tally.t) / 1000), set = stream.getVideoTracks()[0]?.getSettings?.() || {}, n = x => Math.round(x / s);
+  return `Camera ${vid.videoWidth}×${vid.videoHeight}${set.frameRate ? ` at ${Math.round(set.frameRate)}` : ''}: ${n(tally.seen)} pictures a second came in, ${n(tally.read)} were read. ` + (tally.hi > tally.lo ? `Caught ${Math.min(100, Math.round(100 * tally.got / (tally.hi - tally.lo + 1)))}% of the codes shown. ` : '') + (tally.dot ? `Squares ${tally.dot.toFixed(1)} pixels wide.` : '') + (locked ? ' Locked on.' : '');
+}
+/* on a stand: once lined up, hold the focus and read only the code's own area. Let go if the code is lost */
+let locked = false, lockTry = 0;
+function lockOn(on) {
+  if (on === locked) return; locked = on; const t = stream?.getVideoTracks()[0], modes = t?.getCapabilities?.().focusMode || [], label = $('stand').closest('label'); label.classList.toggle('on', on); $('standtxt').textContent = on ? 'Locked on' : 'Phone is on a stand';
+  if (!t) return; const d = t.getSettings?.().focusDistance; if (on ? modes.includes('manual') && d > 0 : modes.includes('continuous')) t.applyConstraints({ advanced: [on ? { focusMode: 'manual', focusDistance: d } : { focusMode: 'continuous' }] }).catch(() => {});
+}
+$('stand').onchange = () => { if (!$('stand').checked) lockOn(false); lockTry = 0; };
+try { $('fast').checked = localStorage.getItem('semaphore.fast') === '1'; } catch {} $('fast').onchange = () => { try { localStorage.setItem('semaphore.fast', $('fast').checked ? '1' : '0'); } catch {} };
 $('cam').onclick = () => openCam('aim'); $('start').onclick = begin; $('shut').onclick = stopCam;
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('eye').hidden) stopCam(); });
-vid.addEventListener('resize', () => { roi = null; past = []; marks = null; }); // the picture changes shape when the phone turns
+vid.addEventListener('resize', () => { lockOn(false); roi = null; past = []; marks = null; }); // the picture changes shape when the phone turns
 try { $('auto').checked = localStorage.getItem('semaphore.auto') === '1'; } catch {} $('auto').onchange = () => { try { localStorage.setItem('semaphore.auto', $('auto').checked ? '1' : '0'); } catch {} };
+/* a GIF made here holds many codes: read every picture in it */
+async function readGif(f) {
+  const d = new ImageDecoder({ data: await f.arrayBuffer(), type: 'image/gif' }); await d.tracks.ready; const n = d.tracks.selectedTrack.frameCount, ws = await makePool(), me = ++run; let any = false;
+  for (let i = 0; i < n && !got && !nk && me === run; i++) { const { image: v } = await d.decode({ frameIndex: i }), k = shrink(v.displayWidth, v.displayHeight), im = grab(v, 0, 0, v.displayWidth, v.displayHeight, k); v.close(); const r = await ws[0].scan(im, false); any ||= r.length > 0; r.forEach(x => take(x.bytes)); }
+  d.close(); return any;
+}
 async function readPicture(f) { const b = await createImageBitmap(f), ws = await makePool(), k = Math.min(1, Math.sqrt(16e6 / (b.width * b.height))), W = Math.round(b.width * k), H = Math.round(b.height * k); shot.width = W; shot.height = H; sg.drawImage(b, 0, 0, W, H); return ws[0].scan(sg.getImageData(0, 0, W, H), true); }
 $('load').onchange = async () => {
   const f = $('load').files[0]; $('load').value = ''; if (!f) return; stopCam(); if (out) clear(); say($('camerr'));
   if (f.type.startsWith('image/')) {
     $('stat').textContent = 'Reading the picture…';
+    if (f.type === 'image/gif' && self.ImageDecoder) { try { const any = await readGif(f); if (!got && !nk) say($('camerr'), any ? 'Read part of it, but some codes were too damaged. A larger or less squashed copy may work.' : "Couldn't find a code in that GIF."); } catch (e) { say($('camerr'), "Couldn't read that GIF: " + e.message); } return; }
     try { const r = await readPicture(f); r.forEach(x => take(x.bytes)); if (!got && !nk) say($('camerr'), r.length ? 'Read part of it. Load another picture, closer or sharper, to add the rest.' : "Couldn't find a code in that picture. Try a sharper one with the whole code in view."); }
     catch (e) { say($('camerr'), "Couldn't read that picture: " + e.message); } return;
   }
   $('view').prepend(vid); $('view').hidden = false; $('stat').textContent = 'Reading the recording…'; vid.src = URL.createObjectURL(f); vid.loop = false; let pass = 0;
-  vid.onended = () => { if (!running || stream || got) return; if (++pass < 4) { vid.playbackRate = [1, 0.6, 0.35, 0.2][pass]; vid.play(); } else { stopCam(); say($('camerr'), rx.session == null ? "Couldn't find a code in that video." : 'The video ran out before everything arrived. Load a longer one and it will carry on from here.'); } };
+  vid.onended = () => { if (!running || stream || got) return; if (++pass < 4) { vid.playbackRate = [1, 0.4, 0.15, 0.0625][pass]; vid.play().catch(() => {}); } else { stopCam(); say($('camerr'), rx.session == null ? "Couldn't find a code in that video." : 'The video ran out before everything arrived. Load a longer one and it will carry on from here.'); } };
   try { vid.playbackRate = 1; await vid.play(); pumpVid(); } catch { stopCam(); say($('camerr'), "This browser can't play that video."); }
 };
 
@@ -330,5 +376,5 @@ if (N) {
   /* the phone's Back: close what is open, then go to the first tab, then leave */
   self.pwaveBack = () => { if (!$('eye').hidden) { stopCam(); return true; } if ($('stage').classList.contains('full')) { full(false); return true; } if ($('p-send').hidden) { show('send'); return true; } return false; };
 }
-loadKeys().then(() => { drawKeys(); preset(pick); encode(); self.pwaveShared?.(); });
+loadKeys().then(() => { drawKeys(); preset(pick); if (tune) { $('ver').value = tune.v; $('num').value = tune.n; $('fps').value = tune.fps; $('col').checked = !!tune.col; tuned(); } encode(); self.pwaveShared?.(); });
 }
