@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Permanent signing key. CI decodes the PWAVE_SIGNING secret into a keystore file and points these
+// variables at it. With the same key every build, updates install over the old version and keep your
+// circle keys. Without the secret, the build falls back to a throwaway debug key.
+def ksFile = System.getenv('PWAVE_KEYSTORE')
+def ksPass = System.getenv('PWAVE_KEY_PASSWORD')
+def haveKey = ksFile != null && ksPass != null && file(ksFile).exists()
+
+android {
+    namespace 'io.github.pwave'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'io.github.pwave'
+        minSdk 31          // Android 12+
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        stable {
+            if (haveKey) {
+                storeFile file(ksFile)
+                storePassword ksPass
+                keyAlias 'pwave'
+                keyPassword ksPass
+            }
+        }
+    }
+
+    buildTypes {
+        // Release build: a debuggable app would let a computer with USB debugging read the keys.
+        release {
+            minifyEnabled false
+            signingConfig haveKey ? signingConfigs.stable : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+// No third-party Android libraries on purpose. The one outside piece is the code reader inside
+// assets/web (zxing-wasm 3.1.8, MIT, containing ZXing-C++, Apache-2.0).
+dependencies {
+}
