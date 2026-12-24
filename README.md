@@ -7,6 +7,7 @@ Named after the first wave to arrive in an earthquake, which is a compression wa
 - **Encryption:** AES-256-GCM. The key comes from a circle key (random, 256-bit) or a passphrase (PBKDF2, 600,000 rounds).
 - **Circle keys** are stored encrypted with a key held in the phone's keystore, and are left out of backups.
 - **Works with the web page.** Same code, same circles.
+- **Saves codes as GIF, MP4 or WebM** to post or use in art. Two-color ones survive sites that shrink and compress; full-color ones need the original file.
 
 ## Get the app
 

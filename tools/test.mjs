@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const web = new URL('../app/src/main/assets/web/', import.meta.url), read = f => fs.readFileSync(new URL(f, web), 'utf8');
 globalThis.self = globalThis;
 globalThis.ImageData ??= class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
-for (const f of ['codec.js', 'zxing-wasm.js', 'scan.js']) (0, eval)(read(f));
+for (const f of ['codec.js', 'export.js', 'zxing-wasm.js', 'scan.js']) (0, eval)(read(f));
 globalThis.ZXingWASM = (0, eval)(`(()=>{${read('zxing.js')};return typeof ZXingWASM==='undefined'?self.ZXingWASM:ZXingWASM})()`);
 const C = globalThis.Codec, same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 let failed = 0; const check = (name, ok) => { console.log(ok ? 'ok   ' : 'FAIL ', name); if (!ok) failed++; };
@@ -28,4 +28,21 @@ for (const [name, l, w] of [['passphrase', { pass: 'naïve café 12' }, { pass: 
 // A message sealed by the first release (then named Semaphore). It must open forever.
 const old = JSON.parse(fs.readFileSync(new URL('first-release.json', import.meta.url))), ub = s => new Uint8Array(Buffer.from(s, 'base64'));
 check('a message from the first release still opens', Buffer.from((await C.open(ub(old.box), { key: ub(old.key) })).data).toString() === old.text);
+// Exports: a GIF must hold the whole message. Unpacks the GIF here with a small decoder of its own.
+function gifPictures(b) {
+  const le = i => b[i] | b[i + 1] << 8, n = 2 << (b[10] & 7), out = []; let p = 13 + n * 3; const pal = b.subarray(13, p);
+  while (b[p] !== 0x3B) {
+    if (b[p] === 0x21) { p += 2; while (b[p]) p += b[p] + 1; p++; continue; }
+    const w = le(p + 5), h = le(p + 7); p += 10; const min = b[p++], bytes = []; while (b[p]) { for (let i = 1; i <= b[p]; i++) bytes.push(b[p + i]); p += b[p] + 1; } p++;
+    const px = new Uint8ClampedArray(w * h * 4); let at = 0, bit = 0, size = min + 1, dict = [], prev = null; const clear = 1 << min, reset = () => { dict = Array.from({ length: clear + 2 }, (_, i) => [i]); size = min + 1; prev = null; };
+    const code = () => { let c = 0; for (let i = 0; i < size; i++, bit++) c |= (bytes[bit >> 3] >> (bit & 7) & 1) << i; return c; }; reset();
+    for (;;) { const c = code(); if (c === clear) { reset(); continue; } if (c === clear + 1) break; const e = c < dict.length ? dict[c] : [...prev, prev[0]]; for (const v of e) { px.set(pal.subarray(v * 3, v * 3 + 3), at); px[at + 3] = 255; at += 4; } if (prev && dict.length < 4096) { dict.push([...prev, e[0]]); if (dict.length === 1 << size && size < 12) size++; } prev = e; }
+    out.push(new ImageData(px, w, h));
+  } return out;
+}
+for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a0d5e', paper: '#ffd97a', tall: true }], ['full color', { col: true, v: 14, n: 2 }]]) {
+  const box = fill(2500), gif = new Uint8Array(await (await Export.make(box, { kind: 'gif', fps: 10, long: 400, ...o }, () => true)).arrayBuffer()), R = new C.Receiver();
+  for (const im of gifPictures(gif)) for (const f of await Scan.scan(im, false)) { const q = C.Receiver.parse(f.bytes); if (q) R.add(q); }
+  check(`GIF in ${name} holds the whole message`, R.done && same(R.done, box));
+}
 if (failed) { console.error(failed + ' failed'); process.exit(1); }

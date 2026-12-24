@@ -11,7 +11,7 @@ function init() {
 }
 const live = { formats: ['QRCode'], tryHarder: false, tryRotate: true, tryInvert: false, tryDownscale: false, maxNumberOfSymbols: 4 };
 const still = { formats: ['QRCode'], tryHarder: true, tryRotate: true, tryInvert: false, tryDownscale: true, maxNumberOfSymbols: 60 };
-let color = false, misses = 0;
+let color = false, misses = 0, plain = 0;
 async function read(img, opt) {
   return (await root.ZXingWASM.readBarcodes(img, opt)).filter(r => r.isValid && r.bytes.length).map(r => ({ bytes: r.bytes.slice(), pos: r.position }));
 }
@@ -23,12 +23,17 @@ async function scan(img, isStill) {
   const opt = isStill ? still : live;
   if (isStill) { const a = await read(img, opt); if (a.length && !tinted(img)) return a; return a.concat(await read(channel(img, 0), opt), await read(channel(img, 1), opt), await read(channel(img, 2), opt)); }
   if (!color) {
-    const a = await read(img, opt); if (a.length) return a;
+    const a = await read(img, opt); if (plain > 0) plain--;
+    if (a.length) {
+      /* a crisp colour code can read as black and white, because grey is mostly green: that is one layer of three */
+      if (plain || !tinted(img)) return a;
+      color = true; misses = 0; return a.concat(await read(channel(img, 0), opt), await read(channel(img, 1), opt), await read(channel(img, 2), opt));
+    }
     const g = await read(channel(img, 1), opt); if (!g.length) return [];
     color = true; misses = 0; return g.concat(await read(channel(img, 0), opt), await read(channel(img, 2), opt));
   }
   const r = await read(channel(img, 0), opt), g = await read(channel(img, 1), opt), b = await read(channel(img, 2), opt), all = r.concat(g, b);
-  if (r.length && g.length && r.some(x => g.some(y => x.bytes.length === y.bytes.length && x.bytes.every((v, i) => v === y.bytes[i])))) color = false; // same code in every channel: black and white
+  if (r.length && g.length && r.some(x => g.some(y => x.bytes.length === y.bytes.length && x.bytes.every((v, i) => v === y.bytes[i])))) { color = false; plain = 60; } // same code in every channel: black and white
   misses = all.length ? 0 : misses + 1; if (misses > 6) { color = false; misses = 0; }
   return all;
 }
