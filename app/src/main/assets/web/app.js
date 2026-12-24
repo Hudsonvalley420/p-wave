@@ -1,0 +1,334 @@
+{
+'use strict';
+const $ = id => document.getElementById(id), C = self.Codec;
+const size = n => n < 1000 ? n + ' bytes' : n < 1e6 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + ' KB' : (n / 1e6).toFixed(1) + ' MB';
+const dur = s => s < 1.5 ? '1 second' : s < 90 ? Math.round(s) + ' seconds' : (s / 60).toFixed(s < 600 ? 1 : 0) + ' minutes';
+const say = (el, msg) => { el.hidden = !msg; el.textContent = msg || ''; };
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let downloads = null; Promise.resolve(self.claude?.use?.('downloads')).then(d => { downloads = d; }, () => {});
+const inClaude = !!self.claude?.use;
+/* inside the Android app this object handles keys, saving, sharing and the screen; on the web it is missing */
+const N = self.PWaveApp || null, screenMode = m => { try { N?.screen(m); } catch {} };
+async function copyText(t, secret) { if (N) { N.copy(t, !!secret); return; } await navigator.clipboard.writeText(t); }
+
+/* ---------- tabs ---------- */
+const tabs = ['send', 'get', 'keys'];
+function show(t) { for (const x of tabs) { $('p-' + x).hidden = x !== t; $('t-' + x).setAttribute('aria-selected', x === t); } if (t !== 'get') stopCam(); if (t === 'send') resize(); if (t === 'get' && got && !out) unlock(); if (t !== 'keys') drawKeys(); }
+for (const t of tabs) $('t-' + t).onclick = () => show(t);
+
+/* ---------- circle keys ---------- */
+const b64 = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+let ring = [], canStore = true, open = null, dying = null;
+const store = () => { try { const j = JSON.stringify(ring.map(k => ({ key: b64(k.key), name: k.name }))); if (N) { if (!N.saveKeys(j)) throw 0; } else localStorage.setItem('semaphore.keys.v1', j); canStore = true; } catch { canStore = false; } };
+async function addKey(key, name) {
+  const id = C.hex(await C.keyId(key)), had = ring.find(k => k.id === id); if (had) return `You already have “${had.name}”.`;
+  ring.push({ key, name: name.trim().slice(0, 30) || 'Circle', id }); store(); drawKeys(); return `Added “${ring.at(-1).name}”.` + (canStore ? '' : (N ? ' It could not be stored, so it lasts only until you close the app.' : ' This browser is blocking storage, so it lasts only until you close the page.'));
+}
+async function loadKeys() {
+  try { for (const k of JSON.parse((N ? N.loadKeys() : localStorage.getItem('semaphore.keys.v1')) || '[]')) { const key = unb64(k.key); ring.push({ key, name: k.name, id: C.hex(await C.keyId(key)) }); } } catch { ring = []; }
+  if (!ring.length) await addKey(C.rand(32), 'My circle');
+}
+function drawKeys() {
+  const sel = $('lock'), was = sel.value;
+  sel.replaceChildren(...ring.map(k => el('option', { value: k.id, textContent: `Circle key: ${k.name}` })), el('option', { value: 'pass', textContent: 'A passphrase' }));
+  sel.value = [...sel.options].some(o => o.value === was) ? was : sel.options[0].value; $('passbox').hidden = sel.value !== 'pass'; if (was && sel.value !== was) queue();
+  $('list').replaceChildren(...ring.map(k => {
+    const box = el('div', { className: 'key' }, el('div', {}, el('b', { textContent: k.name }), el('div', { className: 'dim', textContent: 'Key ID ' + k.id })));
+    if (open === k.id) { const c = el('canvas', { ariaLabel: 'Key code for ' + k.name }); paint(c, [C.qr(C.keyPacket(k.key, k.name), 6)], 1, 1, false, 5); box.append(c, el('p', { className: 'dim', textContent: 'On the other device, open Keys and press “Scan a key”. Hide this when done.' }), el('button', { textContent: 'Save as a picture', onclick() { keyPicture(k); } })); }
+    const del = el('button', { textContent: dying === k.id ? 'Really delete?' : 'Delete', onclick() { if (dying !== k.id) { dying = k.id; return drawKeys(); } ring = ring.filter(x => x !== k); dying = open = null; store(); drawKeys(); } });
+    box.append(el('div', { className: 'row' }, el('button', { textContent: open === k.id ? 'Hide key' : 'Show key', onclick() { open = open === k.id ? null : k.id; dying = null; drawKeys(); } }),
+      el('button', { textContent: 'Copy backup', async onclick(e) { try { await copyText(`pwave1:${b64(k.key)}:${encodeURIComponent(k.name)}`, true); e.target.textContent = 'Copied. Keep it private'; } catch { e.target.textContent = 'Copying was blocked'; } } }), del));
+    return box;
+  }));
+}
+$('mk').onsubmit = async e => { e.preventDefault(); $('keymsg').textContent = await addKey(C.rand(32), $('mkname').value || 'New circle'); $('mkname').value = ''; };
+const parseKey = t => { const m = t.trim().match(/^(?:pwave1|semaphore1):([\w-]{43}):(.*)$/); try { return m && { type: 'key', key: unb64(m[1]), name: decodeURIComponent(m[2]) }; } catch { return null; } };
+$('paste').onsubmit = async e => {
+  e.preventDefault(); const k = parseKey($('secret-paste').value);
+  if (k) { $('keymsg').textContent = await addKey(k.key, k.name); $('secret-paste').value = ''; } else $('keymsg').textContent = "That isn't a key from this app. It starts with “pwave1:”.";
+};
+function keyPicture(k) {
+  const a = document.createElement('canvas'), c = document.createElement('canvas'); paint(a, [C.qr(C.keyPacket(k.key, k.name), 6)], 1, 1, false, 14); c.width = a.width; c.height = a.height + 110;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(a, 0, 0); g.fillStyle = '#a51525'; g.textAlign = 'center'; g.font = '700 34px sans-serif'; g.fillText('Key: ' + k.name, c.width / 2, a.height + 20, c.width - 40); g.font = '26px sans-serif'; g.fillText('Private. Whoever has this can open everything.', c.width / 2, a.height + 66, c.width - 40);
+  c.toBlob(b => save(k.name.replace(/[^\p{L}\p{N} _-]/gu, '_') + ' key.png', b, $('keymsg')), 'image/png');
+}
+async function keyFromPicture(f) {
+  $('keymsg').textContent = 'Reading the picture…';
+  try { const all = (await readPicture(f)).map(x => x.bytes), k = all.map(keyIn).find(Boolean); if (k) { $('keymsg').textContent = ''; offerKey(k); } else $('keymsg').textContent = all.length ? 'That picture holds a file or note, not a key. Load it under Receive.' : "Couldn't find a key in that picture. Try a sharper one with the whole code in view."; }
+  catch (e) { $('keymsg').textContent = "Couldn't read that picture: " + e.message; }
+}
+$('keypic').onchange = () => { const f = $('keypic').files[0]; $('keypic').value = ''; if (f) keyFromPicture(f); };
+$('secret-paste').addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); keyFromPicture(f); } });
+$('scankey').onclick = () => openCam('key');
+
+/* ---------- writer ---------- */
+const PRE = [['Steady', 14, 1, 8, false], ['Normal', 22, 2, 10, false], ['Fast', 30, 2, 12, false], ['Color', 25, 2, 10, true], ['Turbo', 25, 2, 15, true]];
+let pick = N ? 4 : 1; try { const p = localStorage.getItem('semaphore.speed'); if (p !== null && PRE[p]) pick = +p; } catch {}
+const Q = 4; // white margin, in modules
+let box = null, label = '', sender = null, seq = 0, job = 0, timer = 0, last = 0, grid = [1, 1], lit = null, file = null;
+$('presets').append(...PRE.map(([n, v, c, f, col], i) => { const r = el('input', { type: 'radio', name: 'pre', id: 'pre-' + i, checked: i === pick }); r.onchange = () => { preset(i); try { localStorage.setItem('semaphore.speed', i); } catch {} }; return el('label', {}, r, n, el('small', { textContent: Math.round((C.capacity(v) - C.POVER) * c * f * (col ? 3 : 1) / 1e3) + ' KB/s' })); }));
+function preset(i) { const [, v, n, f, c] = PRE[i]; $('ver').value = v; $('num').value = n; $('fps').value = f; $('col').checked = c; tuned(); }
+const dials = () => ({ v: +$('ver').value, n: +$('num').value, fps: +$('fps').value, col: $('col').checked });
+/* anything that fits in one code gets the smallest single black and white one */
+function cfg() { const c = dials(); if (box && box.length + C.POVER <= C.capacity(c.v)) { while (c.v > 5 && box.length + C.POVER <= C.capacity(c.v - 1)) c.v--; c.n = 1; c.col = false; } return c; }
+function tuned() { const c = dials(); $('v-ver').textContent = size(C.capacity(c.v)); $('v-num').textContent = c.n; $('v-fps').textContent = c.fps; rebuild(); }
+for (const i of ['ver', 'num', 'fps', 'col']) $(i).addEventListener('input', () => { document.querySelectorAll('[name=pre]').forEach(r => { r.checked = false; }); tuned(); });
+function queue() { clearTimeout(timer); timer = setTimeout(encode, 250); }
+async function encode() {
+  const me = ++job; say($('senderr')); const lk = $('lock').value, isFile = $('w-file').checked;
+  let meta, data;
+  try {
+    if (isFile) { if (!file) return blank('Choose a file to light up the code.'); if (file.size > 20e6) return blank('That file is over 20 MB. It would take too long to send this way.'); meta = { name: file.name, type: file.type }; data = new Uint8Array(await file.arrayBuffer()); }
+    else { const t = $('note').value; if (!t) return blank('Write a note to light up the code.'); meta = { name: 'note.txt', type: 'text/plain', text: true }; data = new TextEncoder().encode(t); }
+    let lock; if (lk === 'pass') { const p = $('pass').value; $('passnote').textContent = p && p.length < 12 ? 'Short passphrases can be guessed. Use 12 or more characters.' : ''; if (!p) return blank('Type a passphrase to lock this with.'); lock = { pass: p }; label = 'passphrase'; } else { const k = ring.find(x => x.id === lk); lock = { key: k.key }; label = k.name; }
+    const b = await C.seal(meta, data, lock); if (me !== job) return; box = b; rebuild();
+  } catch (e) { if (me === job) { blank(''); say($('senderr'), "Couldn't prepare that: " + e.message); } }
+}
+function blank(msg) { box = sender = null; $('est').textContent = msg; $('still').hidden = true; $('full').disabled = true; const c = $('code'); c.width = c.width; }
+function rebuild() {
+  if (!box) return; const c = cfg(); sender = new C.Sender(box, C.capacity(c.v), c.n); seq = 0; $('full').disabled = false;
+  const per = c.n * (c.col ? 3 : 1), need = C.need(sender.K), rate = per * c.fps * sender.B;
+  $('est').textContent = sender.K === 1 ? `${size(box.length)}, locked with ${label}. One clear look is enough.` : `${size(box.length)}, locked with ${label}. About ${dur(need / per / c.fps)} at best (${size(rate)} a second), longer when frames are missed.`;
+  $('barinfo').textContent = $('est').textContent.split('. ')[1]; $('still').hidden = need > 24; resize(); lit = null;
+}
+function paint(cv, codes, cols, rows, col, s) {
+  const n = codes[0].n, W = cols * (n + Q) + Q, H = rows * (n + Q) + Q, im = new ImageData(W, H), px = new Uint32Array(im.data.buffer).fill(0xFFFFFFFF);
+  codes.forEach(({ m }, i) => {
+    const cell = col ? Math.floor(i / 3) : i, x0 = Q + (cell % cols) * (n + Q), y0 = Q + Math.floor(cell / cols) * (n + Q), kill = col ? ~(255 << (i % 3) * 8) : 0xFF000000;
+    for (let y = 0, k = 0; y < n; y++) for (let x = 0, o = (y0 + y) * W + x0; x < n; x++, k++, o++) if (m[k]) px[o] = (px[o] & kill) >>> 0;
+  });
+  const t = paint.t ||= document.createElement('canvas'); t.width = W; t.height = H; t.getContext('2d').putImageData(im, 0, 0);
+  if (cv.width !== W * s || cv.height !== H * s) { cv.width = W * s; cv.height = H * s; } const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(t, 0, 0, W * s, H * s);
+}
+let scale = 1;
+function resize() {
+  if (!sender) return; const c = cfg(), st = $('stage'), full = st.classList.contains('full'), dpr = devicePixelRatio || 1, w = st.clientWidth * dpr, h = (st.clientHeight - (full ? 64 : 0)) * dpr, n = c.v * 4 + 17;
+  let best = 0; for (let cols = 1; cols <= c.n; cols++) { if (c.n % cols && c.n !== 3) continue; const rows = Math.ceil(c.n / cols), s = Math.min(w / (cols * (n + Q) + Q), h / (rows * (n + Q) + Q)); if (s > best) { best = s; grid = [cols, rows]; } }
+  scale = Math.max(1, Math.floor(best)); const cv = $('code'), k = best < 1 ? best : scale; cv.style.width = (grid[0] * (n + Q) + Q) * k / dpr + 'px'; lit = null;
+}
+new ResizeObserver(resize).observe($('stage'));
+function tick(t) {
+  requestAnimationFrame(tick); if (!sender || $('p-send').hidden) return; const c = cfg(), gap = 1000 / c.fps;
+  if (lit && t - last < gap - 4) return; last = lit && t - last < 2 * gap ? last + gap : t; lit = 1;
+  const codes = []; for (let i = c.n * (c.col ? 3 : 1); i--;) codes.push(C.qr(sender.packet(seq++), c.v)); paint($('code'), codes, ...grid, c.col, scale);
+}
+requestAnimationFrame(tick);
+let wake = null; const awake = async on => { try { if (on) wake = await navigator.wakeLock.request('screen'); else { await wake?.release(); wake = null; } } catch {} };
+function full(on) { $('stage').classList.toggle('full', on); screenMode(on ? 'show' : 'off'); document.body.style.overflow = on ? 'hidden' : ''; awake(on); if (on && !N) $('stage').requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); resize(); (on ? $('exit') : $('full')).focus(); }
+$('full').onclick = () => full(true); $('exit').onclick = () => full(false);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('stage').classList.contains('full')) full(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('stage').classList.contains('full')) full(false); });
+$('note').oninput = queue; $('pass').oninput = queue;
+$('lock').onchange = () => { $('passbox').hidden = $('lock').value !== 'pass'; encode(); };
+const what = () => { $('notebox').hidden = $('w-file').checked; $('filebox').hidden = !$('w-file').checked; encode(); }; $('w-note').onchange = $('w-file').onchange = what;
+$('file').onchange = () => { file = $('file').files[0] || null; $('fileinfo').textContent = file ? `${file.name}, ${size(file.size)}` : 'No file chosen.'; encode(); };
+$('suggest').onclick = () => { const A = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; while (s.replace(/-/g, '').length < 16) { const [x] = C.rand(1); if (x < 248) { if (s.replace(/-/g, '').length % 4 === 0 && s) s += '-'; s += A[x % 31]; } } $('pass').value = s; encode(); };
+$('still').onclick = async () => {
+  const v = cfg().v, s = new C.Sender(box, C.capacity(v)), r = new C.Receiver(), codes = []; let i = 0;
+  while (!r.done) { const p = s.packet(i++); r.add(C.Receiver.parse(p)); codes.push(C.qr(p, v)); }
+  const cols = Math.ceil(Math.sqrt(codes.length)), cv = document.createElement('canvas'); paint(cv, codes, cols, Math.ceil(codes.length / cols), false, 6);
+  cv.toBlob(b => save('p-wave.png', b, $('senderr')), 'image/png');
+};
+
+/* ---------- saving ---------- */
+const OK = new Set('gif png jpg jpeg webp mp4 webm mov txt json md docx pptx epub csv ttf html svg pdf xlsx zip fig ics mp3 m4a tif tiff otf woff2 psd ai sketch step stp stl 3mf'.split(' '));
+const ext = n => (n.match(/\.([^.]+)$/)?.[1] || '').toLowerCase();
+function crc(b) { let c = -1; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; } return ~c >>> 0; }
+function zip(name, data) { // one stored file
+  const n = new TextEncoder().encode(name), c = crc(data), L = new DataView(new ArrayBuffer(30)), D = new DataView(new ArrayBuffer(46)), E = new DataView(new ArrayBuffer(22));
+  const common = (v, o) => { v.setUint16(o, 20, true); v.setUint16(o + 2, 0x800, true); v.setUint16(o + 8, 0x21, true); v.setUint32(o + 10, c, true); v.setUint32(o + 14, data.length, true); v.setUint32(o + 18, data.length, true); v.setUint16(o + 22, n.length, true); };
+  L.setUint32(0, 0x04034b50, true); common(L, 4); D.setUint32(0, 0x02014b50, true); D.setUint16(4, 20, true); common(D, 6);
+  E.setUint32(0, 0x06054b50, true); E.setUint16(8, 1, true); E.setUint16(10, 1, true); E.setUint32(12, 46 + n.length, true); E.setUint32(16, 30 + n.length + data.length, true);
+  return new Blob([L, n, data, D, n, E]);
+}
+async function save(name, blob, out) {
+  try {
+    if (N) {
+      say(out, 'Saving…'); if (!N.saveStart(name, blob.type || '')) throw new Error('Android refused the file.');
+      const step = 393216; let ok = true; // a multiple of 3, so the base64 pieces join cleanly
+      for (let i = 0; ok && i < blob.size; i += step) { const b = new Uint8Array(await blob.slice(i, i + step).arrayBuffer()); let s = ''; for (let j = 0; j < b.length; j += 8192) s += String.fromCharCode.apply(null, b.subarray(j, j + 8192)); ok = N.saveChunk(btoa(s)); }
+      const at = N.saveEnd(ok); if (!at) throw new Error('the phone may be out of space.'); return say(out, `Saved to Downloads as ${at}.`);
+    }
+    if (downloads) { await downloads.save({ filename: name, data: blob }); say(out, 'Saved ' + name + '.'); }
+    else if (inClaude) say(out, "Saving isn't available in this view. Open the page in your phone's browser instead.");
+    else { const a = el('a', { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); say(out, 'Saved ' + name + '.'); }
+  } catch (e) { say(out, e.code === 'declined' ? 'Not saved.' : e.code === 'host_unavailable' ? "This app can't save files. Open the page in your phone's browser instead." : "Couldn't save: " + (e.message || e.code)); }
+}
+
+/* ---------- reader ---------- */
+const rx = new C.Receiver(), vid = $('vid'), shot = document.createElement('canvas'), sg = shot.getContext('2d', { willReadFrequently: true });
+let pool = null, stream = null, running = false, roi = null, frames = 0, miss = 0, since = 0, got = null, nk = null, out = null, run = 0, phase = 'aim', spent = 0, news = [];
+function inline() { // no workers: scan in the page
+  let p = null; const load = src => new Promise((r, j) => document.head.append(el('script', { src, onload: r, onerror: () => j(new Error('A part of the page did not load.')) })));
+  return { busy: false, async scan(im, st) { await (p ||= load('zxing.js').then(() => load('zxing-wasm.js')).then(() => load('scan.js'))); return self.Scan.scan(im, st); } };
+}
+function makePool() {
+  return pool ||= (async () => {
+    const one = () => new Promise(res => {
+      let w; try { w = new Worker('worker.js'); } catch { return res(null); }
+      const wait = new Map(); let id = 0; const bad = () => { res(null); for (const r of wait.values()) r([]); wait.clear(); };
+      w.onerror = bad; setTimeout(() => res(null), 20000);
+      w.onmessage = ({ data: d }) => { if (d.ready) return res(me); if (d.failed) return bad(); wait.get(d.id)?.(d.found); wait.delete(d.id); };
+      const me = { busy: false, scan: (im, st) => new Promise(r => { wait.set(++id, r); w.postMessage({ id, w: im.width, h: im.height, buf: im.data.buffer, still: st }, [im.data.buffer]); }) };
+    });
+    const n = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)), a = (await Promise.all(Array.from({ length: n }, one))).filter(Boolean);
+    self.__workers = a.length; return a.length ? a : [inline()];
+  })();
+}
+const shrink = (w, h) => Math.min(1, 1920 / Math.max(w, h)); // 4K film is cropped at full detail, then brought down to a size that reads quickly
+function grab(src, x, y, w, h, k) { const a = Math.round(w * k), b = Math.round(h * k); if (shot.width !== a || shot.height !== b) { shot.width = a; shot.height = b; } sg.drawImage(src, x, y, w, h, 0, 0, a, b); return sg.getImageData(0, 0, a, b); }
+async function frame(ws) {
+  const w = ws.find(x => !x.busy), W = vid.videoWidth, H = vid.videoHeight; if (!w || !W) return; const now = performance.now();
+  const r = roi && frames++ % 12 ? roi : null, ox = r?.x || 0, oy = r?.y || 0, cw = r?.w || W, ch = r?.h || H, k = shrink(cw, ch), me = run; w.busy = true;
+  let found = []; try { found = await w.scan(grab(vid, ox, oy, cw, ch, k), false); } catch (e) { say($('camerr'), e.message); } w.busy = false; if (!running || me !== run) return;
+  if (vid.videoWidth !== W || vid.videoHeight !== H) { roi = null; return; } // the phone was turned: what was found belongs to the old shape
+  if (found.length) {
+    miss = 0; const xs = [], ys = []; for (const f of found) for (const p of [f.pos.topLeft, f.pos.topRight, f.pos.bottomLeft, f.pos.bottomRight]) { xs.push(p.x / k + ox); ys.push(p.y / k + oy); }
+    let a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys); if (roi && !(r === null && found.length >= shown)) { a = Math.min(a, roi.a); b = Math.max(b, roi.b); c = Math.min(c, roi.c); d = Math.max(d, roi.d); }
+    const m = Math.max(b - a, d - c) * 0.06 + 12, x = Math.max(0, Math.floor(a - m)), y = Math.max(0, Math.floor(c - m)); roi = { a, b, c, d, x, y, w: Math.min(W, Math.ceil(b + m)) - x, h: Math.min(H, Math.ceil(d + m)) - y };
+  } else if (++miss > 8) roi = null;
+  if (stream) aim(found, now, k, ox, oy); for (const f of found) if (running && me === run) take(f.bytes);
+}
+/* ---- aiming: what the camera sees, against how many codes the sender says it is showing ---- */
+const VER = new Map(Array.from({ length: 40 }, (_, i) => [C.capacity(i + 1), i + 1]));
+let past = [], shown = 0, goodSince = 0, marks = null, buzzed = false;
+const buzz = ms => { try { if (N) return N.buzz(ms); navigator.vibrate?.(ms); } catch {} };
+function aim(found, now, k, ox, oy) {
+  const at = [];
+  for (const { bytes, pos } of found) {
+    const q = C.Receiver.parse(bytes); if (q?.shown) shown = q.shown; const c = [pos.topLeft, pos.topRight, pos.bottomRight, pos.bottomLeft].map(p => [p.x / k + ox, p.y / k + oy]);
+    const x = (c[0][0] + c[2][0]) / 2, y = (c[0][1] + c[2][1]) / 2, side = Math.hypot(c[0][0] - c[1][0], c[0][1] - c[1][1]), same = at.find(a => Math.hypot(a.x - x, a.y - y) < side / 2);
+    if (same) same.n++; else at.push({ x, y, c, n: 1, dot: side / ((VER.get(bytes.length) || 25) * 4 + 17) });
+  }
+  /* codes that lie across the short side of the picture have no room to get bigger: turning helps, moving closer doesn't */
+  const X = at.flatMap(a => a.c.map(p => p[0])), Y = at.flatMap(a => a.c.map(p => p[1])), bw = Math.max(...X) - Math.min(...X), bh = Math.max(...Y) - Math.min(...Y), across = vid.videoWidth < vid.videoHeight ? bw > bh * 1.2 : bh > bw * 1.2;
+  if (at.length) past.push({ t: now, across, n: at.length, dot: Math.min(...at.map(a => a.dot)), col: at.some(a => a.n > 1) });
+  past = past.filter(p => now - p.t < 1500); const near = past.filter(p => now - p.t < 500), most = Math.max(0, ...near.map(p => p.n)), want = Math.max(1, shown), dot = Math.max(0, ...near.map(p => p.dot)), small = dot < (near.some(p => p.col) ? 5 : 3), good = most >= want && !small, turn = near.at(-1)?.across;
+  goodSince = good ? goodSince || now : 0;
+  if (at.length) marks = { t: now, at }; draw(marks && now - marks.t < 350 ? marks.at : [], good);
+  let msg = '', ok = false;
+  if (phase === 'key') msg = near.length ? "That's a file or note, not a key." : 'Point at the key code on the other device.';
+  else if (phase === 'aim') { ok = good; msg = !most ? vid.videoWidth < vid.videoHeight ? "Point at the sender's screen. If it shows two codes side by side, turn the phone sideways." : "Point at the sender's screen, filling the picture." : most < want ? `${most} of ${want} codes in view. Move back, or turn the phone sideways.` : small ? turn ? 'All in view, but small. Turn the phone sideways.' : 'All in view, but small. Move closer.' : 'Lined up. Start when you’re ready.'; if (good && $('auto').checked && now - goodSince > 800) begin(); }
+  else { const lost = !past.length; msg = lost ? 'Lost the code. Get it back in the picture.' : Math.max(...past.map(p => p.n)) < want ? `Only ${Math.max(...past.map(p => p.n))} of ${want} codes in view. Move back a little.` : small ? turn ? 'Reading, but small. Turn the phone sideways for more speed.' : 'Reading, but small. Move closer for more speed.' : 'Good. Hold it there.'; ok = !lost && good; if (lost && !buzzed) buzz(80); buzzed = lost; rates(now, lost); }
+  const a = $('aim'); if (a.textContent !== msg) a.textContent = msg; a.classList.toggle('ok', ok);
+}
+let drawn = 0;
+function draw(at, good) { // small and, while receiving, only a few times a second: reading comes first
+  const t = performance.now(); if (phase === 'go' && t - drawn < 300) return; drawn = t;
+  const c = $('marks'), g = c.getContext('2d'), W = vid.videoWidth, H = vid.videoHeight, k = 480 / Math.max(W, H), w = Math.round(W * k), h = Math.round(H * k); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.scale(k, k);
+  g.lineWidth = Math.max(W, H) / 130; g.lineJoin = 'round'; g.strokeStyle = good ? '#3ddc62' : '#ffcf33'; for (const { c: p } of at) { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.stroke(); }
+}
+/* speed over the last three seconds, so the person can feel out the best spot */
+let rated = 0;
+function rates(now, lost) {
+  if (now - rated < 300) return; rated = now;
+  news = news.filter(t => now - t < 3000); { const p = rx.progress * 100; $('lpct').textContent = Math.floor(p) + '%'; $('lfill').style.width = p + '%'; } if (!since || rx.session == null || rx.done) return;
+  const rate = news.length * rx.B / Math.min(3, Math.max(0.5, (now - since) / 1000)), left = Math.max(0, C.need(rx.K) - rx.seen.size) * rx.B;
+  $('lrate').textContent = size(Math.round(rate)) + '/s'; $('leta').textContent = !left ? 'Filling the last gaps' : !lost && rate > 200 ? `About ${dur(left / rate)} to go` : 'Waiting for the code';
+}
+function begin() {
+  if (!stream || phase !== 'aim') return; phase = 'go'; past = []; news = []; since = 0; buzzed = true; $('start').hidden = $('autobox').hidden = true; $('live').hidden = false; $('lrate').textContent = $('leta').textContent = ''; buzz(40);
+  screenMode('receive'); try { screen.orientation.lock(screen.orientation.type).catch(() => {}); } catch {} // keep the view from spinning mid-transfer
+}
+/* ---- taking in codes ---- */
+function keyIn(bytes) { const q = C.Receiver.parse(bytes); if (q) return q.type === 'key' ? q : null; return bytes.length < 400 ? parseKey(new TextDecoder().decode(bytes)) : null; }
+function offerKey(q) {
+  if (nk) return; const spot = $('p-keys').hidden ? $('p-get') : $('p-keys'), had = ring.find(k => b64(k.key) === b64(q.key));
+  if (had) { stopCam(); $(spot.id === 'p-keys' ? 'keymsg' : 'stat').textContent = `You already have “${had.name}”.`; return; }
+  nk = q; stopCam(); spot.lastElementChild.prepend($('newkey')); $('nkmsg').textContent = `“${q.name}”. Add it only if you trust the person showing it. You'll be able to open whatever this circle sends.`; $('newkey').hidden = false; $('nkadd').focus(); $('newkey').scrollIntoView({ block: 'center' });
+}
+function take(bytes) {
+  const key = keyIn(bytes); if (key) return offerKey(key);
+  const q = C.Receiver.parse(bytes); if (!q || got || (stream && phase !== 'go')) return;
+  const now = performance.now(); $('camerr').hidden = true; if (rx.session !== q.session) spent = since = 0; if (!rx.add(q)) return; since ||= now; news.push(now);
+  const s = (spent + now - since) / 1000, p = rx.progress; if (stream && !rx.done) return; // the camera view has its own readout
+  $('pct').textContent = Math.floor(p * 100) + '%'; $('fill').style.width = p * 100 + '%';
+  if (rx.done) { got = rx.done; $('stat').textContent = `${size(got.length)} received${!stream ? ' from the recording' : s > 0.5 ? ` in ${dur(s)} (${size(Math.round(got.length / s))} a second)` : ''}.`; if (stream) buzz(250); stopCam(); unlock(); }
+  else if (rx.seen.size >= C.need(rx.K)) $('stat').textContent = `${rx.seen.size} pieces. Nearly there, filling the last gaps.`;
+  else $('stat').textContent = `${rx.seen.size} pieces of about ${C.need(rx.K)}.`;
+}
+async function unlock(pass) {
+  say($('needErr')); try {
+    const { mode, keyId } = C.peek(got); let lock;
+    if (mode === 1) { if (pass == null) { $('needmsg').textContent = 'Type the passphrase the sender used.'; $('unlock').hidden = false; $('need').hidden = false; return; } lock = { pass }; }
+    else { const k = ring.find(x => x.id === keyId); if (!k) { $('needmsg').textContent = `It's locked with a circle key this device doesn't have (key ID ${keyId}). Get that key from the sender and add it under Keys, or scan it here, and this will open.`; $('unlock').hidden = true; $('need').hidden = false; return; } lock = { key: k.key }; }
+    const r = await C.open(got, lock); $('need').hidden = true; present(r);
+  } catch (e) { $('need').hidden = false; say($('needErr'), e.wrongKey ? "That passphrase doesn't open it. Check for typos and try again." : e.message); }
+}
+function present({ meta, data }) {
+  const name = String(meta.name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '_').slice(-120), e = ext(name), body = $('rbody'), type = String(meta.type || ''); body.replaceChildren();
+  out = { name, data, text: null }; $('rname').textContent = meta.text ? 'Note received' : name; $('rinfo').textContent = `${size(data.length)}. Unlocked, and checked that nothing was altered.`;
+  if (meta.text) { out.text = new TextDecoder().decode(data); body.append(el('pre', { textContent: out.text })); }
+  else if (/^image\/(png|jpeg|gif|webp)$/.test(type)) body.append(el('img', { src: URL.createObjectURL(new Blob([data], { type })), alt: 'Received picture' }));
+  $('copy').hidden = !meta.text; $('save').textContent = OK.has(e) || !inClaude ? 'Save file' : 'Save inside a .zip'; say($('savemsg')); $('result').hidden = false; self.__result = out;
+}
+$('save').onclick = () => { const z = inClaude && !OK.has(ext(out.name)); save(z ? out.name + '.zip' : out.name, z ? zip(out.name, out.data) : new Blob([out.data]), $('savemsg')); };
+$('copy').onclick = async () => { try { await copyText(out.text); say($('savemsg'), 'Copied.'); } catch { say($('savemsg'), 'Copying was blocked. Select the text instead.'); } };
+$('unlock').onsubmit = e => { e.preventDefault(); unlock($('pass-in').value); };
+$('nkadd').onclick = async () => { $($('p-keys').hidden ? 'stat' : 'keymsg').textContent = await addKey(nk.key, nk.name); nk = null; $('newkey').hidden = true; if (got && $('result').hidden) unlock(); }; $('nkno').onclick = () => { $('newkey').hidden = true; nk = null; };
+function clear() { rx.reset(); got = out = null; roi = null; $('result').hidden = $('need').hidden = true; $('pass-in').value = ''; $('pct').textContent = '0%'; $('fill').style.width = 0; $('lpct').textContent = '0%'; $('lfill').style.width = 0; spent = since = 0; $('stat').textContent = 'Nothing received yet.'; }
+$('drop').onclick = clear;
+$('again').onclick = () => { clear(); openCam('aim'); };
+function stopCam() {
+  const live = !!stream; running = false; run++; stream?.getTracks().forEach(t => t.stop()); stream = null; vid.pause(); vid.srcObject = null; if (vid.src) { URL.revokeObjectURL(vid.src); vid.removeAttribute('src'); }
+  if (since) spent += performance.now() - since; since = 0; $('view').hidden = true; awake(false);
+  if (live || !$('eye').hidden) { $('eye').hidden = true; document.body.style.overflow = ''; screenMode('off'); try { screen.orientation.unlock(); } catch {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  const part = rx.session != null && !rx.done; if (part) { const p = rx.progress * 100; $('pct').textContent = Math.floor(p) + '%'; $('fill').style.width = p + '%'; } $('cam').textContent = part ? 'Open camera to carry on' : 'Open camera'; if (part && live) $('stat').textContent = `${rx.seen.size} pieces of about ${C.need(rx.K)}. Paused, nothing is lost.`;
+}
+async function pumpVid() {
+  const me = ++run; running = true; roi = null; past = []; shown = goodSince = 0; marks = null; awake(true);
+  const film = !stream; if (film) vid.pause(); const ws = await makePool(); if (!running || me !== run) return;
+  let held = false; const resume = () => { if (held && running && me === run) { held = false; vid.play().catch(() => {}); } };
+  /* a recording waits for the readers, so no frame is skipped; a live camera can't wait */
+  const next = () => {
+    if (!running || me !== run) return; frame(ws).then(film ? resume : () => {});
+    if (film && !ws.some(x => !x.busy) && !vid.ended) { held = true; vid.pause(); }
+    vid.requestVideoFrameCallback ? vid.requestVideoFrameCallback(next) : requestAnimationFrame(next);
+  };
+  if (film) { vid.currentTime = 0; vid.play().catch(() => {}); } next();
+}
+async function openCam(want) {
+  const err = want === 'key' ? $('keymsg') : $('camerr'); say($('camerr')); $('keymsg').textContent = ''; if (out && want !== 'key') clear(); phase = want;
+  $('start').hidden = $('autobox').hidden = want === 'key'; $('live').hidden = true; $('start').textContent = rx.session != null && !rx.done ? 'Carry on receiving' : 'Start receiving'; $('aim').textContent = 'Opening the camera…'; $('aim').className = '';
+  $('lens').prepend(vid); $('eye').hidden = false; document.body.style.overflow = 'hidden'; screenMode('camera'); if (!N) $('eye').requestFullscreen?.().catch(() => {}); $('shut').focus(); const me = ++run;
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'NotAllowedError' });
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+    if (me !== run) return s.getTracks().forEach(t => t.stop()); // closed while the camera was still opening
+    stream = s; vid.srcObject = s; vid.loop = false; vid.playbackRate = 1; await vid.play(); pumpVid();
+  } catch (e) { if (me !== run) return; stopCam(); err.hidden = false; err.textContent = e.name === 'NotFoundError' ? 'No camera found on this device.' : e.name === 'NotAllowedError' && N ? "P-Wave isn't allowed to use the camera. Turn it on in Android Settings, Apps, P-Wave, Permissions." : e.name === 'NotAllowedError' ? "The camera isn't available here. If you're in the Claude app, open this page in Chrome or Safari and allow the camera. Or use a picture or video instead." : "The camera didn't start: " + e.message; }
+}
+$('cam').onclick = () => openCam('aim'); $('start').onclick = begin; $('shut').onclick = stopCam;
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('eye').hidden) stopCam(); });
+vid.addEventListener('resize', () => { roi = null; past = []; marks = null; }); // the picture changes shape when the phone turns
+try { $('auto').checked = localStorage.getItem('semaphore.auto') === '1'; } catch {} $('auto').onchange = () => { try { localStorage.setItem('semaphore.auto', $('auto').checked ? '1' : '0'); } catch {} };
+async function readPicture(f) { const b = await createImageBitmap(f), ws = await makePool(), k = Math.min(1, Math.sqrt(16e6 / (b.width * b.height))), W = Math.round(b.width * k), H = Math.round(b.height * k); shot.width = W; shot.height = H; sg.drawImage(b, 0, 0, W, H); return ws[0].scan(sg.getImageData(0, 0, W, H), true); }
+$('load').onchange = async () => {
+  const f = $('load').files[0]; $('load').value = ''; if (!f) return; stopCam(); if (out) clear(); say($('camerr'));
+  if (f.type.startsWith('image/')) {
+    $('stat').textContent = 'Reading the picture…';
+    try { const r = await readPicture(f); r.forEach(x => take(x.bytes)); if (!got && !nk) say($('camerr'), r.length ? 'Read part of it. Load another picture, closer or sharper, to add the rest.' : "Couldn't find a code in that picture. Try a sharper one with the whole code in view."); }
+    catch (e) { say($('camerr'), "Couldn't read that picture: " + e.message); } return;
+  }
+  $('view').prepend(vid); $('view').hidden = false; $('stat').textContent = 'Reading the recording…'; vid.src = URL.createObjectURL(f); vid.loop = false; let pass = 0;
+  vid.onended = () => { if (!running || stream || got) return; if (++pass < 4) { vid.playbackRate = [1, 0.6, 0.35, 0.2][pass]; vid.play(); } else { stopCam(); say($('camerr'), rx.session == null ? "Couldn't find a code in that video." : 'The video ran out before everything arrived. Load a longer one and it will carry on from here.'); } };
+  try { vid.playbackRate = 1; await vid.play(); pumpVid(); } catch { stopCam(); say($('camerr'), "This browser can't play that video."); }
+};
+
+/* ---------- Android app ---------- */
+if (N) {
+  $('where').textContent = "Keys are kept in this phone's secure storage, inside this app only. Uninstalling the app deletes them, so copy a backup somewhere safe.";
+  /* something arrived through another app's Share button */
+  self.pwaveShared = async () => {
+    const s = JSON.parse(N.shared() || 'null'); if (!s) return; if (!$('eye').hidden) stopCam(); show('send');
+    if (s.text != null) { $('w-note').checked = true; $('note').value = s.text; return what(); }
+    $('w-file').checked = true; $('notebox').hidden = true; $('filebox').hidden = false; file = null; blank(`Opening ${s.name}…`); $('fileinfo').textContent = s.name;
+    try { if (s.size > 20e6) file = { name: s.name, size: s.size }; else { const r = await fetch('shared?' + Date.now()); if (!r.ok) throw 0; file = new File([await r.blob()], s.name, { type: s.type }); } $('fileinfo').textContent = `${s.name}, ${size(file.size)}`; encode(); }
+    catch { blank(''); say($('senderr'), "Couldn't open what was shared. Try choosing the file here instead."); }
+  };
+  /* the phone's Back: close what is open, then go to the first tab, then leave */
+  self.pwaveBack = () => { if (!$('eye').hidden) { stopCam(); return true; } if ($('stage').classList.contains('full')) { full(false); return true; } if ($('p-send').hidden) { show('send'); return true; } return false; };
+}
+loadKeys().then(() => { drawKeys(); preset(pick); encode(); self.pwaveShared?.(); });
+}

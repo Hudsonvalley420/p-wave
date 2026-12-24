@@ -1,0 +1,52 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - name: Unpack signing key
+        env:
+          PWAVE_SIGNING: ${{ secrets.PWAVE_SIGNING }}
+        run: |
+          if [ -n "$PWAVE_SIGNING" ]; then
+            echo "::add-mask::${PWAVE_SIGNING%%:*}"
+            echo "${PWAVE_SIGNING#*:}" | base64 -d > "$RUNNER_TEMP/pwave.jks"
+            echo "PWAVE_KEYSTORE=$RUNNER_TEMP/pwave.jks" >> "$GITHUB_ENV"
+            echo "PWAVE_KEY_PASSWORD=${PWAVE_SIGNING%%:*}" >> "$GITHUB_ENV"
+            echo "Signing with the permanent P-Wave key."
+          else
+            echo "::warning::PWAVE_SIGNING secret not set: using a throwaway key. Updating will need an uninstall, which deletes your circle keys."
+          fi
+      - name: Test codes, recovery and encryption
+        run: node tools/test.mjs
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+      - name: Check signature and permissions
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          "$BT/aapt2" dump permissions "$APK"
+          if "$BT/aapt2" dump permissions "$APK" | grep -q 'android.permission.INTERNET'; then
+            echo "::error::The app must not ask for internet access."; exit 1
+          fi
+          cp "$APK" P-Wave.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: P-Wave-apk
+          path: P-Wave.apk
