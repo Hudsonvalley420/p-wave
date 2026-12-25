@@ -28,7 +28,7 @@ jobs:
             echo "PWAVE_KEY_PASSWORD=${PWAVE_SIGNING%%:*}" >> "$GITHUB_ENV"
             echo "Signing with the permanent P-Wave key."
           else
-            echo "::warning::PWAVE_SIGNING secret not set: using a throwaway key. Updating will need an uninstall, which deletes your circle keys."
+            echo "::warning::PWAVE_SIGNING secret not set: using a throwaway key. Updating will need an uninstall, which deletes your dialectics."
           fi
       - name: Test codes, recovery and encryption
         run: node tools/test.mjs

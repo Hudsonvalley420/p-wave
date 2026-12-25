@@ -16,46 +16,64 @@ const tabs = ['send', 'get', 'keys'];
 function show(t) { for (const x of tabs) { $('p-' + x).hidden = x !== t; $('t-' + x).setAttribute('aria-selected', x === t); } if (t !== 'get') stopCam(); if (t === 'send') resize(); if (t === 'get' && got && !out) unlock(); if (t !== 'keys') drawKeys(); }
 for (const t of tabs) $('t-' + t).onclick = () => show(t);
 
-/* ---------- circle keys ---------- */
+/* ---------- dialectics: a secret key and the group that shares it, under one name (called circles before 1.2) ---------- */
 const b64 = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-let ring = [], canStore = true, open = null, dying = null;
+let ring = [], canStore = true, open = null, dying = null, naming = null, picked = null;
 const store = () => { try { const j = JSON.stringify(ring.map(k => ({ key: b64(k.key), name: k.name }))); if (N) { if (!N.saveKeys(j)) throw 0; } else localStorage.setItem('semaphore.keys.v1', j); canStore = true; } catch { canStore = false; } };
+/* no two on a device may share a name; capitals and spacing don't make a name different */
+const tidy = s => s.normalize('NFKC').replace(/[\u0000-\u001f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30).trim(), taken = (name, but) => ring.find(k => k !== but && tidy(k.name).toLowerCase() === tidy(name).toLowerCase());
+const nameProblem = (name, but) => !tidy(name) ? 'Give it a name.' : taken(name, but) ? `You already have “${taken(name, but).name}”. Give this one its own name.` : '';
+const letter = i => (i > 25 ? letter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26), nextName = () => { let i = 0; while (taken('Dialectic ' + letter(i))) i++; return 'Dialectic ' + letter(i); };
+const automatic = name => /^my circle( \d+)?$/i.test(tidy(name)) ? 'old' : /^dialectic [a-z]{1,2}$/i.test(tidy(name)) ? 'letter' : ''; // names nobody chose may be swapped for the next free letter
+const suggest = name => !tidy(name) || automatic(name) === 'old' || (automatic(name) && taken(name)) ? nextName() : tidy(name);
+function freeName(name) { const base = suggest(name); let n = base; for (let i = 2; taken(n); i++) n = base.slice(0, 26).trim() + ' ' + i; return n; }
 async function addKey(key, name) {
   const id = C.hex(await C.keyId(key)), had = ring.find(k => k.id === id); if (had) return `You already have “${had.name}”.`;
-  ring.push({ key, name: name.trim().slice(0, 30) || 'Circle', id }); store(); drawKeys(); return `Added “${ring.at(-1).name}”.` + (canStore ? '' : (N ? ' It could not be stored, so it lasts only until you close the app.' : ' This browser is blocking storage, so it lasts only until you close the page.'));
+  const bad = nameProblem(name); if (bad) return bad;
+  ring.push({ key, name: tidy(name), id }); picked = id; store(); drawKeys(); return `Added “${ring.at(-1).name}”.` + (canStore ? '' : (N ? ' It could not be stored, so it lasts only until you close the app.' : ' This browser is blocking storage, so it lasts only until you close the page.'));
 }
 async function loadKeys() {
-  try { for (const k of JSON.parse((N ? N.loadKeys() : localStorage.getItem('semaphore.keys.v1')) || '[]')) { const key = unb64(k.key); ring.push({ key, name: k.name, id: C.hex(await C.keyId(key)) }); } } catch { ring = []; }
-  if (!ring.length) await addKey(C.rand(32), 'My circle');
+  let numbered = false;
+  try { for (const k of JSON.parse((N ? N.loadKeys() : localStorage.getItem('semaphore.keys.v1')) || '[]')) { const key = unb64(k.key); const n = freeName(k.name); if (n !== tidy(k.name)) numbered = true; ring.push({ key, name: n, id: C.hex(await C.keyId(key)) }); } if (numbered) { store(); $('dups').hidden = false; } } catch { ring = []; }
+  if (!ring.length) await addKey(C.rand(32), nextName());
 }
 function drawKeys() {
   const sel = $('lock'), was = sel.value;
-  sel.replaceChildren(...ring.map(k => el('option', { value: k.id, textContent: `Circle key: ${k.name}` })), el('option', { value: 'pass', textContent: 'A passphrase' }));
+  sel.replaceChildren(...ring.map(k => el('option', { value: k.id, textContent: k.name })), el('option', { value: 'pass', textContent: 'A passphrase' }));
   sel.value = [...sel.options].some(o => o.value === was) ? was : sel.options[0].value; $('passbox').hidden = sel.value !== 'pass'; if (was && sel.value !== was) queue();
-  $('list').replaceChildren(...ring.map(k => {
-    const box = el('div', { className: 'key' }, el('div', {}, el('b', { textContent: k.name }), el('div', { className: 'dim', textContent: 'Key ID ' + k.id })));
-    if (open === k.id) { const c = el('canvas', { ariaLabel: 'Key code for ' + k.name }); paint(c, [C.qr(C.keyPacket(k.key, k.name), 6)], 1, 1, false, 5); box.append(c, el('p', { className: 'dim', textContent: 'On the other device, open Keys and press “Scan a key”. Hide this when done.' }), el('button', { textContent: 'Save as a picture', onclick() { keyPicture(k); } })); }
+  const hear = $('hear').value; $('hear').replaceChildren(el('option', { value: '', textContent: 'Any of mine' }), ...ring.map(k => el('option', { value: k.id, textContent: k.name }))); $('hear').value = ring.some(k => k.id === hear) ? hear : '';
+  if (!ring.some(k => k.id === picked)) picked = ring[0]?.id || null; $('which').replaceChildren(...ring.map(k => el('option', { value: k.id, textContent: k.name }))); $('which').value = picked; $('which').closest('label').hidden = ring.length < 2; $('mkname').placeholder = nextName();
+  $('list').replaceChildren(...ring.filter(k => k.id === picked).map(k => {
+    let title = el('b', { textContent: k.name });
+    if (naming === k.id) {
+      const input = el('input', { id: 'rename', value: k.name, maxLength: 30, ariaLabel: 'New name for ' + k.name, autocomplete: 'off' }), err = el('p', { className: 'err', hidden: true });
+      title = el('form', { className: 'stackv', onsubmit(e) { e.preventDefault(); const bad = nameProblem(input.value, k); if (bad) return say(err, bad); k.name = tidy(input.value); naming = null; $('dups').hidden = true; store(); drawKeys(); encode(); } }, input, err, el('div', { className: 'row' }, el('button', { className: 'go', textContent: 'Save name' }), el('button', { type: 'button', textContent: 'Cancel', onclick() { naming = null; drawKeys(); } })));
+      setTimeout(() => { input.focus(); input.select(); });
+    }
+    const box = el('div', { className: 'key' }, el('div', {}, title, el('div', { className: 'dim', textContent: 'ID ' + k.id })));
+    if (open === k.id) { const c = el('canvas', { ariaLabel: 'Code that shares ' + k.name }); paint(c, [C.qr(C.keyPacket(k.key, k.name), 6)], 1, 1, false, 5); box.append(c, el('p', { className: 'dim', textContent: 'On the other device, open Dialectics and press “Scan one”. Hide this when done.' }), el('button', { textContent: 'Save as a picture', onclick() { keyPicture(k); } })); }
     const del = el('button', { textContent: dying === k.id ? 'Really delete?' : 'Delete', onclick() { if (dying !== k.id) { dying = k.id; return drawKeys(); } ring = ring.filter(x => x !== k); dying = open = null; store(); drawKeys(); } });
-    box.append(el('div', { className: 'row' }, el('button', { textContent: open === k.id ? 'Hide key' : 'Show key', onclick() { open = open === k.id ? null : k.id; dying = null; drawKeys(); } }),
-      el('button', { textContent: 'Copy backup', async onclick(e) { try { await copyText(`pwave1:${b64(k.key)}:${encodeURIComponent(k.name)}`, true); e.target.textContent = 'Copied. Keep it private'; } catch { e.target.textContent = 'Copying was blocked'; } } }), del));
+    box.append(el('div', { className: 'row' }, el('button', { textContent: open === k.id ? 'Hide' : 'Share', onclick() { open = open === k.id ? null : k.id; dying = null; drawKeys(); } }),
+      el('button', { textContent: 'Copy backup', async onclick(e) { try { await copyText(`pwave1:${b64(k.key)}:${encodeURIComponent(k.name)}`, true); e.target.textContent = 'Copied. Keep it private'; } catch { e.target.textContent = 'Copying was blocked'; } } }), el('button', { textContent: 'Rename', onclick() { naming = k.id; dying = null; drawKeys(); } }), del));
     return box;
   }));
 }
-$('mk').onsubmit = async e => { e.preventDefault(); $('keymsg').textContent = await addKey(C.rand(32), $('mkname').value || 'New circle'); $('mkname').value = ''; };
+$('which').onchange = () => { picked = $('which').value; open = dying = naming = null; drawKeys(); }; $('hear').onchange = () => { if (got && !out) unlock(); };
+$('mk').onsubmit = async e => { e.preventDefault(); const name = tidy($('mkname').value) || nextName(), bad = nameProblem(name); $('keymsg').textContent = bad || await addKey(C.rand(32), name); if (!bad) $('mkname').value = ''; };
 const parseKey = t => { const m = t.trim().match(/^(?:pwave1|semaphore1):([\w-]{43}):(.*)$/); try { return m && { type: 'key', key: unb64(m[1]), name: decodeURIComponent(m[2]) }; } catch { return null; } };
 $('paste').onsubmit = async e => {
   e.preventDefault(); const k = parseKey($('secret-paste').value);
-  if (k) { $('keymsg').textContent = await addKey(k.key, k.name); $('secret-paste').value = ''; } else $('keymsg').textContent = "That isn't a key from this app. It starts with “pwave1:”.";
+  if (k) { $('keymsg').textContent = ''; $('secret-paste').value = ''; offerKey(k); } else $('keymsg').textContent = "That isn't a P-Wave backup. One starts with “pwave1:”.";
 };
 function keyPicture(k) {
   const a = document.createElement('canvas'), c = document.createElement('canvas'); paint(a, [C.qr(C.keyPacket(k.key, k.name), 6)], 1, 1, false, 14); c.width = a.width; c.height = a.height + 110;
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(a, 0, 0); g.fillStyle = '#a51525'; g.textAlign = 'center'; g.font = '700 34px sans-serif'; g.fillText('Key: ' + k.name, c.width / 2, a.height + 20, c.width - 40); g.font = '26px sans-serif'; g.fillText('Private. Whoever has this can open everything.', c.width / 2, a.height + 66, c.width - 40);
-  c.toBlob(b => save(k.name.replace(/[^\p{L}\p{N} _-]/gu, '_') + ' key.png', b, $('keymsg')), 'image/png');
+  c.toBlob(b => save(k.name.replace(/[^\p{L}\p{N} _-]/gu, '_') + ' secret.png', b, $('keymsg')), 'image/png');
 }
 async function keyFromPicture(f) {
   $('keymsg').textContent = 'Reading the picture…';
-  try { const all = (await readPicture(f)).map(x => x.bytes), k = all.map(keyIn).find(Boolean); if (k) { $('keymsg').textContent = ''; offerKey(k); } else $('keymsg').textContent = all.length ? 'That picture holds a file or note, not a key. Load it under Receive.' : "Couldn't find a key in that picture. Try a sharper one with the whole code in view."; }
+  try { const all = (await readPicture(f)).map(x => x.bytes), k = all.map(keyIn).find(Boolean); if (k) { $('keymsg').textContent = ''; offerKey(k); } else $('keymsg').textContent = all.length ? 'That picture holds a file or note, not a dialectic. Load it under Receive.' : "Couldn't find a dialectic in that picture. Try a sharper one with the whole code in view."; }
   catch (e) { $('keymsg').textContent = "Couldn't read that picture: " + e.message; }
 }
 $('keypic').onchange = () => { const f = $('keypic').files[0]; $('keypic').value = ''; if (f) keyFromPicture(f); };
@@ -63,8 +81,8 @@ $('secret-paste').addEventListener('paste', e => { const f = [...(e.clipboardDat
 $('scankey').onclick = () => openCam('key');
 
 /* ---------- writer ---------- */
-const PRE = [['Steady', 14, 1, 8, false], ['Normal', 22, 2, 10, false], ['Fast', 30, 2, 12, false], ['Color', 25, 2, 10, true], ['Turbo', 25, 2, 15, true], ['Surge', 27, 2, 16, true]];
-let pick = N ? 4 : 1; try { const p = localStorage.getItem('semaphore.speed'); if (p !== null && PRE[p]) pick = +p; } catch {}
+const PRE = [['Calm', 27, 2, 5, true], ['Normal', 22, 2, 10, false], ['Fast', 30, 2, 12, false], ['Color', 25, 2, 10, true], ['Turbo', 25, 2, 15, true], ['Surge', 27, 2, 16, true]];
+let pick = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : N ? 4 : 1; try { const p = localStorage.getItem('semaphore.speed'); if (p !== null && PRE[p]) pick = +p; } catch {}
 let tune = null; try { tune = JSON.parse(localStorage.getItem('semaphore.tune')); } catch {} // the person's own slider settings, if those were used last
 const Q = 4; // white margin, in modules
 let box = null, label = '', sender = null, seq = 0, job = 0, timer = 0, last = 0, grid = [1, 1], lit = null, file = null;
@@ -90,7 +108,7 @@ function blank(msg) { box = sender = null; $('est').textContent = msg; $('still'
 function rebuild() {
   if (!box) return; const c = cfg(); sender = new C.Sender(box, C.capacity(c.v), c.n); seq = 0; $('full').disabled = false;
   const per = c.n * (c.col ? 3 : 1), need = C.need(sender.K), rate = per * c.fps * sender.B;
-  $('est').textContent = sender.K === 1 ? `${size(box.length)}, locked with ${label}. One clear look is enough.` : `${size(box.length)}, locked with ${label}. About ${dur(need / per / c.fps)} at best (${size(rate)} a second), longer when frames are missed.`;
+  $('est').textContent = sender.K === 1 ? `${size(box.length)}, locked with ${label}. One clear look is enough.` : `${size(box.length)}, locked with ${label}. About ${dur(need / per / c.fps)} at best (${size(rate)} a second), longer when frames are missed. This preview is still: it starts moving in full screen.`;
   $('barinfo').textContent = $('est').textContent.split('. ')[1]; $('still').hidden = need > 24; resize(); lit = null; xshow();
 }
 function paint(cv, codes, cols, rows, col, s) {
@@ -110,14 +128,19 @@ function resize() {
 }
 new ResizeObserver(resize).observe($('stage'));
 function tick(t) {
-  requestAnimationFrame(tick); if (!sender || $('p-send').hidden) return; const c = cfg(), gap = 1000 / c.fps;
+  requestAnimationFrame(tick); if (!sender || $('p-send').hidden) return; const c = cfg(), gap = 1000 / c.fps; if (lit && (sender.K === 1 || !$('stage').classList.contains('full'))) return; // the preview stays still, and so does anything that fits in one code
   if (lit && t - last < gap - 4) return; last = lit && t - last < 2 * gap ? last + gap : t; lit = 1;
   const codes = []; for (let i = c.n * (c.col ? 3 : 1); i--;) codes.push(C.qr(sender.packet(seq++), c.v)); paint($('code'), codes, ...grid, c.col, scale);
 }
 requestAnimationFrame(tick);
 let wake = null; const awake = async on => { try { if (on) wake = await navigator.wakeLock.request('screen'); else { await wake?.release(); wake = null; } } catch {} };
 function full(on) { $('stage').classList.toggle('full', on); screenMode(on ? 'show' : 'off'); document.body.style.overflow = on ? 'hidden' : ''; awake(on); if (on && !N) $('stage').requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); resize(); (on ? $('exit') : $('full')).focus(); }
-$('full').onclick = () => full(true); $('exit').onclick = () => full(false);
+/* fast flashing can trigger seizures: say so first, and offer a speed that stays under three flashes a second */
+const CALM = 5; let warned = false; try { warned = localStorage.getItem('semaphore.flash') === 'ok'; } catch {}
+$('full').onclick = () => { const c = cfg(); if (!sender) return; if (warned || sender.K === 1 || c.fps <= CALM) return full(true); $('frate').textContent = c.fps; $('flash').showModal(); };
+const agree = () => { if ($('fskip').checked) { warned = true; try { localStorage.setItem('semaphore.flash', 'ok'); } catch {} } $('flash').close(); };
+$('fgo').onclick = () => { agree(); full(true); }; $('fno').onclick = () => $('flash').close();
+$('fcalm').onclick = () => { agree(); $('pre-0').click(); full(true); }; $('exit').onclick = () => full(false);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('stage').classList.contains('full')) full(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('stage').classList.contains('full')) full(false); });
 $('note').oninput = queue; $('pass').oninput = queue;
@@ -134,15 +157,15 @@ $('still').onclick = async () => {
 
 /* ---------- video and GIF ---------- */
 let making = 0;
-const xo = () => { const c = cfg(), col = $('xl-col').checked && !(c.n === 1 && box && box.length + C.POVER <= C.capacity(c.v)); return { kind: ['gif', 'mp4', 'webm'].find(k => $('xk-' + k).checked), v: c.v, n: c.n, fps: c.fps, col, tall: $('xshape').value === 'tall', long: +$('xsize').value, ink: $('ink').value, paper: $('paper').value }; };
+const xo = () => { const c = cfg(), col = $('xl-col').checked && !(c.n === 1 && box && box.length + C.POVER <= C.capacity(c.v)); return { kind: ['gif', 'mp4', 'webm'].find(k => $('xk-' + k).checked), v: c.v, n: c.n, fps: $('xcalm').checked ? Math.min(5, c.fps) : c.fps, col, tall: $('xshape').value === 'tall', long: +$('xsize').value, ink: $('ink').value, paper: $('paper').value }; };
 function xshow() {
   if (!$('xp').open || making) return; $('inks').hidden = $('xl-col').checked; const bad = $('xl-col').checked ? '' : self.Export.readable($('ink').value, $('paper').value);
   say($('inkmsg'), bad === 'dark' ? 'Make the squares darker than the background, or cameras won’t find the code.' : bad === 'close' ? 'Those two colors are too close for a camera to tell apart.' : '');
   if (!box) { $('xest').textContent = 'Add a note or file first.'; $('xgo').disabled = true; return; }
-  const e = self.Export.estimate(box, xo()), big = e.bytes > 250e6; $('xgo').disabled = !!bad || big;
+  const e = self.Export.estimate(box, xo()); $('xwarn').hidden = xo().fps <= 5 || e.frames === 1; const big = e.bytes > 250e6; $('xgo').disabled = !!bad || big;
   $('xest').textContent = `${e.w} by ${e.h}, ${e.frames === 1 ? 'one still picture' : dur(e.secs) + ' per loop'}, about ${size(Math.round(e.bytes))}. ` + (big ? 'That’s too big to make here. Use a smaller file, a smaller size, or full color.' : $('xl-col').checked ? 'Keep the original file: if a site shrinks it, full color stops working.' : 'Holds up well when sites squash it.');
 }
-for (const i of ['xk-gif', 'xk-mp4', 'xk-webm', 'xl-bw', 'xl-col', 'ink', 'paper', 'xshape', 'xsize']) $(i).addEventListener('input', xshow); $('xp').addEventListener('toggle', xshow);
+for (const i of ['xk-gif', 'xk-mp4', 'xk-webm', 'xl-bw', 'xl-col', 'ink', 'paper', 'xshape', 'xsize', 'xcalm']) $(i).addEventListener('input', xshow); $('xp').addEventListener('toggle', xshow);
 $('pairs').append(...[['Black on white', '#000000', '#ffffff'], ['Wine on cream', '#7a1020', '#fff1d6'], ['Plum on gold', '#4a0d5e', '#ffd97a'], ['Navy on ice', '#0b2a5b', '#d8f1ff'], ['Forest on lime', '#0f3d2a', '#d9f26b'], ['Ink on coral', '#26120f', '#ff9c84']].map(([n, i, p]) => { const b = el('button', { title: n, ariaLabel: n, onclick() { $('ink').value = i; $('paper').value = p; xshow(); } }); b.style.background = `linear-gradient(135deg, ${i} 50%, ${p} 50%)`; return b; }));
 $('xstop').onclick = () => { making = 0; };
 $('xgo').onclick = async () => {
@@ -233,7 +256,7 @@ function aim(found, now, k, ox, oy) {
   if ($('stand').checked && phase !== 'key') { if (!locked && goodSince && now - goodSince > 700 && now > lockTry && at.length >= want) { const m = Math.max(bw, bh) * 0.08 + 16, x = Math.max(0, Math.floor(Math.min(...X) - m)), y = Math.max(0, Math.floor(Math.min(...Y) - m)); roi = { a: Math.min(...X), b: Math.max(...X), c: Math.min(...Y), d: Math.max(...Y), x, y, w: Math.min(vid.videoWidth, Math.ceil(Math.max(...X) + m)) - x, h: Math.min(vid.videoHeight, Math.ceil(Math.max(...Y) + m)) - y }; lockOn(true); } else if (locked && !past.length) { lockOn(false); roi = null; lockTry = now + 2500; } } // wait a little before trying again
   if (at.length) marks = { t: now, at }; draw(marks && now - marks.t < 350 ? marks.at : [], good);
   let msg = '', ok = false;
-  if (phase === 'key') msg = near.length ? "That's a file or note, not a key." : 'Point at the key code on the other device.';
+  if (phase === 'key') msg = near.length ? "That's a file or note, not a dialectic." : 'Point at the code the other device is sharing.';
   else if (phase === 'aim') { ok = good; msg = !most ? vid.videoWidth < vid.videoHeight ? "Point at the sender's screen. If it shows two codes side by side, turn the phone sideways." : "Point at the sender's screen, filling the picture." : most < want ? `${most} of ${want} codes in view. Move back, or turn the phone sideways.` : small ? turn ? 'All in view, but small. Turn the phone sideways.' : 'All in view, but small. Move closer.' : 'Lined up. Start when you’re ready.'; if (good && $('auto').checked && now - goodSince > 800) begin(); }
   else { const lost = !past.length; msg = lost ? 'Lost the code. Get it back in the picture.' : Math.max(...past.map(p => p.n)) < want ? `Only ${Math.max(...past.map(p => p.n))} of ${want} codes in view. Move back a little.` : small ? turn ? 'Reading, but small. Turn the phone sideways for more speed.' : 'Reading, but small. Move closer for more speed.' : 'Good. Hold it there.'; ok = !lost && good; if (lost && !buzzed) buzz(80); buzzed = lost; rates(now, lost); }
   const a = $('aim'); if (a.textContent !== msg) a.textContent = msg; a.classList.toggle('ok', ok);
@@ -261,7 +284,7 @@ function keyIn(bytes) { const q = C.Receiver.parse(bytes); if (q) return q.type 
 function offerKey(q) {
   if (nk) return; const spot = $('p-keys').hidden ? $('p-get') : $('p-keys'), had = ring.find(k => b64(k.key) === b64(q.key));
   if (had) { stopCam(); $(spot.id === 'p-keys' ? 'keymsg' : 'stat').textContent = `You already have “${had.name}”.`; return; }
-  nk = q; stopCam(); spot.lastElementChild.prepend($('newkey')); $('nkmsg').textContent = `“${q.name}”. Add it only if you trust the person showing it. You'll be able to open whatever this circle sends.`; $('newkey').hidden = false; $('nkadd').focus(); $('newkey').scrollIntoView({ block: 'center' });
+  nk = q; stopCam(); spot.lastElementChild.prepend($('newkey')); const sug = suggest(q.name); $('nkmsg').textContent = `The other device calls it “${tidy(q.name) || 'nothing'}”.${sug === tidy(q.name) ? '' : ' Here it gets the next free letter, unless you give it a name.'} Once added, you can open whatever is sent in it. Add it only if you trust the person sharing it.`; $('nkname').value = sug; $('newkey').hidden = false; nkCheck(); ($('nkadd').disabled ? $('nkname') : $('nkadd')).focus(); $('newkey').scrollIntoView({ block: 'center' });
 }
 function take(bytes) {
   const key = keyIn(bytes); if (key) return offerKey(key);
@@ -277,7 +300,8 @@ async function unlock(pass) {
   say($('needErr')); try {
     const { mode, keyId } = C.peek(got); let lock;
     if (mode === 1) { if (pass == null) { $('needmsg').textContent = 'Type the passphrase the sender used.'; $('unlock').hidden = false; $('need').hidden = false; return; } lock = { pass }; }
-    else { const k = ring.find(x => x.id === keyId); if (!k) { $('needmsg').textContent = `It's locked with a circle key this device doesn't have (key ID ${keyId}). Get that key from the sender and add it under Keys, or scan it here, and this will open.`; $('unlock').hidden = true; $('need').hidden = false; return; } lock = { key: k.key }; }
+    else { const k = ring.find(x => x.id === keyId); if (!k) { $('needmsg').textContent = `It was sent in a dialectic this device doesn't have (ID ${keyId}). Ask the sender to share it, add it under Dialectics or scan it here, and this will open.`; $('unlock').hidden = true; $('need').hidden = false; return; }
+      if ($('hear').value && $('hear').value !== keyId) { $('needmsg').textContent = `It was sent in “${k.name}”, and you're listening for something else. Choose “Any of mine” or “${k.name}” to open it.`; $('unlock').hidden = true; $('need').hidden = false; return; } lock = { key: k.key }; }
     const r = await C.open(got, lock); $('need').hidden = true; present(r);
   } catch (e) { $('need').hidden = false; say($('needErr'), e.wrongKey ? "That passphrase doesn't open it. Check for typos and try again." : e.message); }
 }
@@ -291,7 +315,9 @@ function present({ meta, data }) {
 $('save').onclick = () => { const z = inClaude && !OK.has(ext(out.name)); save(z ? out.name + '.zip' : out.name, z ? zip(out.name, out.data) : new Blob([out.data]), $('savemsg')); };
 $('copy').onclick = async () => { try { await copyText(out.text); say($('savemsg'), 'Copied.'); } catch { say($('savemsg'), 'Copying was blocked. Select the text instead.'); } };
 $('unlock').onsubmit = e => { e.preventDefault(); unlock($('pass-in').value); };
-$('nkadd').onclick = async () => { $($('p-keys').hidden ? 'stat' : 'keymsg').textContent = await addKey(nk.key, nk.name); nk = null; $('newkey').hidden = true; if (got && $('result').hidden) unlock(); }; $('nkno').onclick = () => { $('newkey').hidden = true; nk = null; };
+function nkCheck() { const bad = nameProblem($('nkname').value); say($('nkerr'), bad); $('nkadd').disabled = !!bad; }
+$('nkname').oninput = nkCheck; $('nkname').onkeydown = e => { if (e.key === 'Enter' && !$('nkadd').disabled) $('nkadd').click(); };
+$('nkadd').onclick = async () => { $($('p-keys').hidden ? 'stat' : 'keymsg').textContent = await addKey(nk.key, $('nkname').value); nk = null; $('newkey').hidden = true; if (got && $('result').hidden) unlock(); }; $('nkno').onclick = () => { $('newkey').hidden = true; nk = null; };
 function clear() { say($('tech')); rx.reset(); got = out = null; roi = null; $('result').hidden = $('need').hidden = true; $('pass-in').value = ''; $('pct').textContent = '0%'; $('fill').style.width = 0; $('lpct').textContent = '0%'; $('lfill').style.width = 0; spent = since = 0; $('stat').textContent = 'Nothing received yet.'; }
 $('drop').onclick = clear;
 $('again').onclick = () => { clear(); openCam('aim'); };
@@ -364,7 +390,7 @@ $('load').onchange = async () => {
 
 /* ---------- Android app ---------- */
 if (N) {
-  $('where').textContent = "Keys are kept in this phone's secure storage, inside this app only. Uninstalling the app deletes them, so copy a backup somewhere safe.";
+  $('where').textContent = "Dialectics are kept in this phone's secure storage, inside this app only. Uninstalling the app deletes them, so copy a backup somewhere safe.";
   /* something arrived through another app's Share button */
   self.pwaveShared = async () => {
     const s = JSON.parse(N.shared() || 'null'); if (!s) return; if (!$('eye').hidden) stopCam(); show('send');
@@ -374,7 +400,7 @@ if (N) {
     catch { blank(''); say($('senderr'), "Couldn't open what was shared. Try choosing the file here instead."); }
   };
   /* the phone's Back: close what is open, then go to the first tab, then leave */
-  self.pwaveBack = () => { if (!$('eye').hidden) { stopCam(); return true; } if ($('stage').classList.contains('full')) { full(false); return true; } if ($('p-send').hidden) { show('send'); return true; } return false; };
+  self.pwaveBack = () => { if ($('flash').open) { $('flash').close(); return true; } if (!$('eye').hidden) { stopCam(); return true; } if ($('stage').classList.contains('full')) { full(false); return true; } if ($('p-send').hidden) { show('send'); return true; } return false; };
 }
 loadKeys().then(() => { drawKeys(); preset(pick); if (tune) { $('ver').value = tune.v; $('num').value = tune.n; $('fps').value = tune.fps; $('col').checked = !!tune.col; tuned(); } encode(); self.pwaveShared?.(); });
 }

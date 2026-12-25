@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>P-Wave</title>
-<meta name="claude:search" content="P-Wave sends files and notes from one screen to another device's camera as a flickering, encrypted code, like an animated QR code. A person writes a note or picks a file, locks it with a shared circle key or a passphrase, and shows the moving code; another person points a camera at it to receive the file. Dark red page with a yellow compression-wave mark. Earlier name: Semaphore. Also: animated QR, optical file transfer, air-gapped transfer, encoder and decoder.">
+<meta name="claude:search" content="P-Wave sends files and notes from one screen to another device's camera as a flickering, encrypted code, like an animated QR code. A person writes a note or picks a file, locks it with a shared secret called a dialectic, or a passphrase, and shows the moving code; another person points a camera at it to receive the file. Dark red page with a yellow compression-wave mark. Earlier name: Semaphore. Also: animated QR, optical file transfer, air-gapped transfer, encoder and decoder.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -38,7 +38,7 @@ main{max-width:1080px;margin:auto;padding:20px 16px 48px}
 </style>
 <header class="top">
 <claude-header><svg class="flag" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 7v26M10 7v26M14.5 7v26M17.5 7v26M20 7v26M22.5 7v26M25.5 7v26M30 7v26M36 7v26"/></svg><h1>P-Wave</h1></claude-header>
-<nav role="tablist"><button role="tab" id="t-send" aria-selected="true">Send</button><button role="tab" id="t-get" aria-selected="false">Receive</button><button role="tab" id="t-keys" aria-selected="false">Keys</button></nav>
+<nav role="tablist"><button role="tab" id="t-send" aria-selected="true">Send</button><button role="tab" id="t-get" aria-selected="false">Receive</button><button role="tab" id="t-keys" aria-selected="false">Dialectics</button></nav>
 </header>
 <main>
 
@@ -76,11 +76,13 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <label class="row"><input type="checkbox" id="col"> Color: three codes stacked in one</label>
 </div></details>
 <details id="xp"><summary>Save as a video or GIF</summary><div class="stackv">
-<p class="dim">A looping copy to post, project on a wall or work into a piece of art. Anyone can film it, but only someone with the key can open it. A copy that's out there can't be taken back, so don't share its key later by accident.</p>
+<p class="dim">A looping copy to post, project on a wall or work into a piece of art. Anyone can film it, but only someone who shares its dialectic can open it. A copy that's out there can't be taken back, so think before sharing that dialectic later.</p>
 <div class="seg" role="radiogroup" aria-label="File type"><label><input type="radio" name="xk" id="xk-gif" checked>GIF<small>exact copy</small></label><label><input type="radio" name="xk" id="xk-mp4">MP4<small>plays anywhere</small></label><label><input type="radio" name="xk" id="xk-webm">WebM<small>for websites</small></label></div>
 <div class="seg" role="radiogroup" aria-label="Look"><label><input type="radio" name="xl" id="xl-bw" checked>Two colors<small>survives reposting</small></label><label><input type="radio" name="xl" id="xl-col">Full color<small>3 times as dense</small></label></div>
 <div class="stackv" id="inks"><div class="row" id="pairs" role="group" aria-label="Ready-made color pairs"></div><div class="row"><label class="f ink">Squares<input type="color" id="ink" value="#000000"></label><label class="f ink">Background<input type="color" id="paper" value="#ffffff"></label></div><p id="inkmsg" class="err" hidden></p></div>
 <div class="row"><label class="f half">Shape<select id="xshape"><option value="wide">Wide</option><option value="tall">Tall</option></select></label><label class="f half">Size<select id="xsize"><option value="720">Small, 720</option><option value="1080" selected>Medium, 1080</option><option value="2160">Large, 2160</option></select></label></div>
+<label class="row"><input type="checkbox" id="xcalm" checked> <span>Slow it down for posting: 5 changes a second</span></label>
+<p id="xwarn" class="err" hidden>Fast flashing can trigger seizures. Put a clear warning in front of it, and don’t post it anywhere that plays by itself.</p>
 <p id="xest" aria-live="polite"></p>
 <div class="row"><button class="go" id="xgo">Make the file</button><button id="xstop" hidden>Cancel</button></div>
 <div class="bar" id="xbar" hidden><i id="xfill"></i></div><p id="xmsg" aria-live="polite" hidden></p>
@@ -90,7 +92,7 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 
 <style>
 #view{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:4/3;max-height:50vh;width:100%;display:grid;place-items:center;color:#fff1df}
-#view video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#view p{padding:24px;text-align:center}
+#view video{opacity:.1;position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#view p{padding:24px;text-align:center}
 #view.hit{outline:5px solid var(--yel);outline-offset:-5px}
 .res{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px}
 .res pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:50vh;overflow-y:auto}.res img{max-width:100%;max-height:50vh;border-radius:4px}
@@ -98,8 +100,9 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 </style>
 <section id="p-get" class="two" hidden>
 <div class="stackv">
-<h2>Receive</h2><p id="howto">Open the camera and line up the sender's codes. Nothing is collected until you press Start receiving, so take your time.</p>
+<h2>Receive</h2><p id="howto">Open the camera and line up the sender's codes. Nothing is collected until you press Start receiving, so take your time. Codes can flash quickly: if flashing affects you, ask the sender to use Calm.</p>
 <div id="view" hidden><video id="vid" playsinline muted></video></div>
+<label class="f">Listen for<select id="hear"></select></label>
 <div class="row"><button class="go" id="cam">Open camera</button><label class="btn"><input type="file" id="load" class="vh" accept="video/*,image/*">Load a video or picture</label></div>
 <p id="camerr" class="err" hidden></p>
 <details id="cams"><summary>Camera options</summary><label class="row"><input type="checkbox" id="fast"> <span>Ask for 60 pictures a second. Try it with Turbo and Surge in good light. It uses more battery.</span></label></details>
@@ -107,7 +110,7 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <div class="stackv">
 <div id="prog" class="stackv"><div class="big" id="pct">0%</div><div class="bar"><i id="fill"></i></div><p id="stat" class="dim" aria-live="polite">Nothing received yet. Missed frames are fine: it keeps collecting until it has enough.</p><p id="tech" class="dim" hidden></p></div>
 <div id="need" class="res stackv" hidden><h2>All received, still locked</h2><p id="needmsg"></p><form id="unlock" class="stackv"><label class="f">Passphrase<input id="pass-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="go">Unlock</button></form><p id="needErr" class="err" hidden></p><div class="row"><button id="drop">Discard it</button></div></div>
-<div id="newkey" class="res stackv" hidden><h2>This is a circle key</h2><p id="nkmsg"></p><div class="row"><button class="go" id="nkadd">Add this key</button><button id="nkno">Ignore</button></div></div>
+<div id="newkey" class="res stackv" hidden><h2>New dialectic</h2><p id="nkmsg"></p><label class="f">Name it on this device<input id="nkname" maxlength="30" autocomplete="off"></label><p id="nkerr" class="err" role="alert" hidden></p><div class="row"><button class="go" id="nkadd">Add it</button><button id="nkno">Ignore</button></div></div>
 <div id="result" class="res stackv" hidden><h2 id="rname"></h2><p id="rinfo" class="dim"></p><div id="rbody"></div><div class="row"><button class="go" id="save">Save file</button><button id="copy" hidden>Copy text</button><button id="again">Receive another</button></div><p id="savemsg" aria-live="polite" hidden></p></div>
 </div>
 </section>
@@ -117,17 +120,25 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 .key b{font-size:19px}.key canvas{background:#fff;border-radius:6px;max-width:100%;image-rendering:pixelated;justify-self:start}
 </style>
 <section id="p-keys" hidden class="two">
-<div class="stackv"><h2>Your circles</h2><div id="list"></div></div>
+<div class="stackv"><h2>Your dialectics</h2><p id="dups" class="res" hidden>Circle keys are now called dialectics. Yours still work, and any that shared a name now have names of their own. Press Rename to change one. The ID under each name is the same on every device that shares it.</p><label class="f">Show<select id="which"></select></label><div id="list"></div></div>
 <div class="stackv"><h2>How locking works</h2>
-<p>Everything sent is locked with AES-256 encryption. A circle is a group that shares one secret key. Only a device holding that key can open what the circle sends.</p>
-<p>To let someone in, press “Show key” and have them press “Scan a key” on their device, or save it as a picture and add that. Anyone who sees or photographs that code gets in too, so show it in person and delete any picture once it's been used.</p>
-<p id="where">Keys are kept only in this browser. If its data is cleared they're gone, so copy a backup somewhere safe.</p>
-<form id="mk" class="stackv"><label class="f">New circle<input id="mkname" maxlength="30" placeholder="Family"></label><button>Create circle</button></form>
-<h2>Add a key</h2><div class="row"><button class="go" id="scankey">Scan a key</button><label class="btn"><input type="file" id="keypic" class="vh" accept="image/*">Add from a picture</label></div>
-<form id="paste" class="stackv"><label class="f">Or paste a copied key, or a picture of one<input id="secret-paste" type="text" autocomplete="off" spellcheck="false" placeholder="pwave1:…"></label><button>Add key</button></form>
+<p>A dialectic is a secret that a group shares. What you send in it is locked with AES-256 encryption, and only devices that have the same dialectic can open it.</p>
+<p>To let someone in, press “Share” and have them press “Scan one” on their device, or save it as a picture and add that. <b>Keep it secret:</b> anyone who sees or photographs that code gets in too. Show it in person, and delete any picture once it's been used.</p>
+<p id="where">Dialectics are kept only in this browser. If its data is cleared they're gone, so copy a backup somewhere safe.</p>
+<form id="mk" class="stackv"><label class="f">New dialectic<input id="mkname" maxlength="30" autocomplete="off"></label><button>Create it</button></form>
+<h2>Add someone else’s</h2><div class="row"><button class="go" id="scankey">Scan one</button><label class="btn"><input type="file" id="keypic" class="vh" accept="image/*">Add from a picture</label></div>
+<form id="paste" class="stackv"><label class="f">Or paste a backup, or a picture of one<input id="secret-paste" type="text" autocomplete="off" spellcheck="false" placeholder="pwave1:…"></label><button>Add it</button></form>
 <p id="keymsg" aria-live="polite"></p></div>
 </section>
 </main>
+<style>
+#flash{border:0;border-radius:10px;padding:22px;max-width:min(460px,calc(100vw - 32px));background:var(--card);color:var(--ink)}#flash::backdrop{background:rgba(10,0,2,.8)}#flash button{width:100%}
+</style>
+<dialog id="flash" aria-labelledby="fh" aria-describedby="ft"><div class="stackv"><h2 id="fh">This will flash quickly</h2>
+<p id="ft">The code is about to fill the screen, changing <span id="frate"></span> times a second with strong contrast. Flashing like this can trigger seizures in people with photosensitive epilepsy, including people who don’t know they have it.</p>
+<p>Think about everyone who can see this screen.</p>
+<button class="go" id="fcalm">Use Calm instead</button><button id="fgo">Show it at full speed</button><button id="fno">Go back</button>
+<label class="row"><input type="checkbox" id="fskip"> <span>Don’t ask again on this device</span></label></div></dialog>
 
 <style>
 #eye{position:fixed;inset:0;z-index:9;background:#000;color:#fff1df;display:grid;height:100dvh;grid-template:minmax(0,1fr) auto/minmax(0,1fr)}

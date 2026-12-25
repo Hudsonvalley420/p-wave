@@ -4,10 +4,16 @@ Sends files and notes from one screen to another device's camera as a moving, en
 Named after the first wave to arrive in an earthquake, which is a compression wave.
 
 - **No internet permission.** Android itself stops the app from sending anything over a network. The build fails if that permission ever appears.
-- **Encryption:** AES-256-GCM. The key comes from a circle key (random, 256-bit) or a passphrase (PBKDF2, 600,000 rounds).
-- **Circle keys** are stored encrypted with a key held in the phone's keystore, and are left out of backups.
-- **Works with the web page.** Same code, same circles.
+- **Encryption:** AES-256-GCM. The key comes from a dialectic (a random 256-bit secret a group shares) or a passphrase (PBKDF2, 600,000 rounds).
+- **Dialectics** are stored encrypted with a key held in the phone's keystore, and are left out of backups.
+- **Works with the web page.** Same code, same dialectics.
 - **Saves codes as GIF, MP4 or WebM** to post or use in art. Two-color ones survive sites that shrink and compress; full-color ones need the original file.
+
+## Flashing
+
+Fast codes flash many times a second with strong contrast, which can trigger seizures in people with photosensitive epilepsy.
+The app warns before showing one, and offers **Calm**: 5 changes a second, so no square can flash more than three times in a second, the limit in WCAG 2.3.1.
+Previews stay still, and exports are slowed to 5 changes a second unless you turn that off. This lowers the risk. It does not make a code safe for everyone.
 
 ## Get the app
 
@@ -16,7 +22,7 @@ Every push builds it: **Actions**, newest run, **Artifacts**, `P-Wave-apk`. Unzi
 ### Signing key (do this before relying on the app)
 
 Add a repository secret named `PWAVE_SIGNING` under **Settings, Secrets and variables, Actions**. The value has the form `password:base64-of-the-keystore`, with the key alias `pwave`.
-Without it each build gets a throwaway key, so updating means uninstalling first, and uninstalling deletes your circle keys. Keep a private copy of the secret: if it's lost, updates can't be signed the same way again.
+Without it each build gets a throwaway key, so updating means uninstalling first, and uninstalling deletes your dialectics. Keep a private copy of the secret: if it's lost, updates can't be signed the same way again.
 
 ## Where things are
 
