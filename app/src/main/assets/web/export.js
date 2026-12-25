@@ -15,7 +15,7 @@ function plan(box, o) { // o: {v, n, col, tall, fps}
 }
 function draw(p, seq, col, s, lang) {
   const C = root.Codec, v = (p.side - 17) / 4;
-  if (root.Draw.usable(lang, s)) { const list = []; for (let i = 0; i < p.per; i++) { const pk = p.S.packet(seq + i); p.R?.add(C.Receiver.parse(pk)); list.push(C.qr(pk, v).m); } const r = root.Draw.raster(list, p.side, p.cols, p.rows, col, s, lang); return { px: r.px, W: r.w, H: r.h, s: 1 }; } // drawn at full size
+  if (root.Draw.usable(lang, s)) { const list = []; for (let i = 0; i < p.per; i++) { const pk = p.S.packet(seq + i); p.R?.add(C.Receiver.parse(pk)); list.push(C.qr(pk, v).m); } const r = root.Draw.raster(list, p.side, p.cols, p.rows, col, s, lang, (seq / p.per / p.least) % 1); return { px: r.px, W: r.w, H: r.h, s: 1 }; } // drawn at full size
   const out = new Uint8Array(p.W * p.H);
   for (let i = 0; i < p.per; i++) {
     const cell = col ? Math.floor(i / 3) : i, bit = col ? 1 << (i % 3) : 1, x0 = Q + (cell % p.cols) * (p.side + Q), y0 = Q + Math.floor(cell / p.cols) * (p.side + Q), pk = p.S.packet(seq + i), { m } = C.qr(pk, v);
@@ -77,30 +77,33 @@ function mp4(list, w, h, fps, avcC) {
 /* ---------- making a file ---------- */
 const CODECS = { mp4: ['avc1.640028', 'avc1.640033', 'avc1.4D4028', 'avc1.42E028', 'avc1.42E033'], webm: ['vp09.00.40.08', 'vp09.00.51.08', 'vp8'] };
 const BPP = { mp4: [1.1, 1.8], webm: [0.9, 2.1] }; // bits per pixel at 4-pixel squares: black and white, colour
-const rate = (kind, p, s, o) => Math.round(Math.min(90e6, p.W * p.H * s * s * o.fps * BPP[kind][o.col ? 1 : 0] * 4 / Math.max(2, s)));
+const rate = (kind, p, s, o, lang) => Math.round(Math.min(90e6, p.W * p.H * s * s * o.fps * BPP[kind][o.col ? 1 : 0] * 4 / Math.max(2, s) * (lang === 'squares' ? 1 : 2.5))); // curves and thin shapes take more data to keep sharp
 async function pick(kind, w, h, bitrate, framerate) {
   if (!root.VideoEncoder) return null;
   for (const codec of CODECS[kind]) { const c = { codec, width: w, height: h, bitrate, framerate, latencyMode: 'quality', ...(kind === 'mp4' ? { avc: { format: 'avc' } } : {}) }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch {} }
   return null;
 }
 const scaleOf = (kind, p, long) => { let s = Math.max(2, Math.floor(long / Math.max(p.W, p.H))); if (kind !== 'gif' && s > 2) s -= s % 2; return s; }; // even squares line up with video's half-size colour
+/* video squeezes colour hardest, so there a language needs bigger cells or it is drawn as squares */
+const langFor = (o, s) => root.Draw.usable(o.lang, s) && !(o.kind !== 'gif' && o.col && s < 6) ? o.lang : 'squares';
 const gifGap = fps => Math.max(4, Math.round(100 / fps));
 /* what it will come to, before making it */
 function estimate(data, o) {
   const p = plan(data, o), s = scaleOf(o.kind, p, o.long), fps = o.kind === 'gif' ? 100 / gifGap(o.fps) : o.fps, secs = p.least / fps;
-  return { frames: p.least, secs, w: p.W * s, h: p.H * s, bytes: o.kind === 'gif' ? p.least * gifFrame(draw(p, 0, o.col, s, o.lang), o.col, 7).length : secs * rate(o.kind, p, s, o) / 8 };
+  const lang = langFor(o, s);
+  return { frames: p.least, secs, w: p.W * s, h: p.H * s, plain: lang !== (o.lang || 'squares'), bytes: o.kind === 'gif' ? p.least * gifFrame(draw(p, 0, o.col, s, lang), o.col, 7).length : secs * rate(o.kind, p, s, o, lang) / 8 };
 }
 /* o: {kind, v, n, col, tall, fps, long, ink, paper}; tick(share) may return false to stop */
 async function make(data, o, tick) {
-  const p = plan(data, o), s = scaleOf(o.kind, p, o.long), pal = palette(o); p.R = new root.Codec.Receiver(); let i = 0;
-  const more = () => i < p.least || !p.R.done, next = () => draw(p, i++ * p.per, o.col, s, o.lang), share = () => Math.min(0.99, i / p.least); // keeps going until the file can really be rebuilt from it
+  const p = plan(data, o), s = scaleOf(o.kind, p, o.long), pal = palette(o), lang = langFor(o, s); p.R = new root.Codec.Receiver(); let i = 0;
+  const more = () => i < p.least || !p.R.done, next = () => draw(p, i++ * p.per, o.col, s, lang), share = () => Math.min(0.99, i / p.least); // keeps going until the file can really be rebuilt from it
   if (o.kind === 'gif') {
     const parts = [gifHead(p.W * s, p.H * s, o.col ? pal : pal.concat([[0, 0, 0], [0, 0, 0]]).slice(0, 2))];
     while (more()) { parts.push(gifFrame(next(), o.col, gifGap(o.fps))); if (i % 2 === 0) { await wait(); if (tick(share()) === false) return null; } }
     parts.push(new Uint8Array([0x3B])); return new Blob(parts, { type: 'image/gif' });
   }
-  const w = p.W * s + (p.W * s & 1), h = p.H * s + (p.H * s & 1), c = await pick(o.kind, w, h, rate(o.kind, p, s, o), o.fps); if (!c) throw new Error(o.kind === 'mp4' ? 'this device can’t make MP4. Try WebM or GIF.' : 'this device can’t make WebM. Try MP4 or GIF.');
-  const small = document.createElement('canvas'), big = document.createElement('canvas'), full = root.Draw.usable(o.lang, s), fw = full ? p.W * s : p.W, fh = full ? p.H * s : p.H; small.width = fw; small.height = fh; big.width = w; big.height = h;
+  const w = p.W * s + (p.W * s & 1), h = p.H * s + (p.H * s & 1), c = await pick(o.kind, w, h, rate(o.kind, p, s, o, lang), o.fps); if (!c) throw new Error(o.kind === 'mp4' ? 'this device can’t make MP4. Try WebM or GIF.' : 'this device can’t make WebM. Try MP4 or GIF.');
+  const small = document.createElement('canvas'), big = document.createElement('canvas'), full = lang !== 'squares', fw = full ? p.W * s : p.W, fh = full ? p.H * s : p.H; small.width = fw; small.height = fh; big.width = w; big.height = h;
   const sg = small.getContext('2d'), g = big.getContext('2d', { alpha: false }), im = new ImageData(fw, fh), px = new Uint32Array(im.data.buffer), pal32 = pal.map(([r, gr, b]) => (r | gr << 8 | b << 16 | 0xFF000000) >>> 0); g.imageSmoothingEnabled = false; g.fillStyle = `rgb(${pal[0]})`; g.fillRect(0, 0, w, h);
   const list = []; let avcC = null, bad = null;
   const enc = new VideoEncoder({ output(k, m) { if (m?.decoderConfig?.description) { const d = m.decoderConfig.description; avcC = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice(); } const b = new Uint8Array(k.byteLength); k.copyTo(b); list.push({ key: k.type === 'key', data: b }); }, error(e) { bad = e; } });

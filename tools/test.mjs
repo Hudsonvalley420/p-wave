@@ -32,7 +32,7 @@ check('a message from the first release still opens', Buffer.from((await C.open(
 for (const [lang, name] of Draw.LANGS) {
   let ok = true;
   for (const col of [false, true]) for (const s of [4, 7]) {
-    const p = Array.from({ length: col ? 6 : 2 }, () => C.rand(C.capacity(25))), r = Draw.raster(p.map(x => C.qr(x, 25).m), 117, 2, 1, col, s, lang), d = new Uint8ClampedArray(r.w * r.h * 4).fill(255);
+    const p = Array.from({ length: col ? 6 : 2 }, () => C.rand(C.capacity(25))), r = Draw.raster(p.map(x => C.qr(x, 25).m), 117, 2, 1, col, s, lang, Math.random()), d = new Uint8ClampedArray(r.w * r.h * 4).fill(255);
     for (let i = 0; i < r.px.length; i++) { const v = r.px[i]; if (col) { if (v & 1) d[i * 4] = 0; if (v & 2) d[i * 4 + 1] = 0; if (v & 4) d[i * 4 + 2] = 0; } else if (v) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 0; }
     const got = await Scan.scan(new ImageData(d, r.w, r.h), true); ok &&= p.every(x => got.some(y => same(x, y.bytes)));
   }
@@ -50,7 +50,7 @@ function gifPictures(b) {
     out.push(new ImageData(px, w, h));
   } return out;
 }
-for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a0d5e', paper: '#ffd97a', tall: true }], ['full color', { col: true, v: 14, n: 2 }], ['Dots, full color', { col: true, v: 12, n: 1, lang: 'dots' }], ['Diamonds, two colors', { col: false, v: 12, n: 1, lang: 'diamonds' }]]) {
+for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a0d5e', paper: '#ffd97a', tall: true }], ['full color', { col: true, v: 14, n: 2 }], ['Dots, full color', { col: true, v: 12, n: 1, lang: 'dots' }], ['Diamonds, two colors', { col: false, v: 12, n: 1, lang: 'diamonds' }], ['Abstract 1, full color', { col: true, v: 12, n: 1, lang: 'abstract1' }], ['Abstract 3, two colors', { col: false, v: 12, n: 1, lang: 'abstract3' }]]) {
   const box = fill(2500), gif = new Uint8Array(await (await Export.make(box, { kind: 'gif', fps: 10, long: 400, ...o }, () => true)).arrayBuffer()), R = new C.Receiver();
   for (const im of gifPictures(gif)) for (const f of await Scan.scan(im, false)) { const q = C.Receiver.parse(f.bytes); if (q) R.add(q); }
   check(`GIF in ${name} holds the whole message`, R.done && same(R.done, box));

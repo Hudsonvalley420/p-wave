@@ -115,7 +115,7 @@ const LUT = { bw: Uint32Array.of(0xFFFFFFFF, 0xFF000000), col: Uint32Array.from(
 /* lang: how the cells are drawn (see draw.js). Squares take the quick path below */
 function paint(cv, codes, cols, rows, col, s, lang) {
   if (self.Draw.usable(lang, s)) {
-    const r = self.Draw.raster(codes.map(c => c.m), codes[0].n, cols, rows, col, s, lang), t = col ? LUT.col : LUT.bw; if (cv.width !== r.w || cv.height !== r.h) { cv.width = r.w; cv.height = r.h; }
+    const r = self.Draw.raster(codes.map(c => c.m), codes[0].n, cols, rows, col, s, lang, (performance.now() / 4000) % 1), t = col ? LUT.col : LUT.bw; if (cv.width !== r.w || cv.height !== r.h) { cv.width = r.w; cv.height = r.h; }
     if (paint.im?.width !== r.w || paint.im.height !== r.h) { paint.im = new ImageData(r.w, r.h); paint.px = new Uint32Array(paint.im.data.buffer); }
     const px = paint.px, src = r.px; for (let i = 0; i < src.length; i++) px[i] = t[src[i]]; cv.getContext('2d').putImageData(paint.im, 0, 0); return;
   }
@@ -152,7 +152,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('stage').classList.contains('full')) full(false); });
 /* language: how the code looks. The reader needs no setting for it */
 $('lang').append(...self.Draw.LANGS.map(([id, name]) => el('option', { value: id, textContent: name }))); try { const l = localStorage.getItem('semaphore.lang'); if (self.Draw.LANGS.some(x => x[0] === l)) $('lang').value = l; } catch {}
-function langNote() { const l = $('lang').value, name = $('lang').selectedOptions[0]?.textContent, small = sender && l !== 'squares' && scale < self.Draw.MIN; say($('langnote'), small ? `There isn’t room to draw ${name} at this size, so it shows squares. Go full screen, or use less detail or fewer codes.` : l !== 'squares' ? 'Any P-Wave reads this. In full color it needs the camera a little closer than squares do.' : ''); }
+function langNote() { const l = $('lang').value, name = $('lang').selectedOptions[0]?.textContent, small = sender && l !== 'squares' && scale < self.Draw.MIN; say($('langnote'), small ? `There isn’t room to draw ${name} at this size, so it shows squares. Go full screen, or use less detail or fewer codes.` : l !== 'squares' ? `${self.Draw.LANGS.find(x => x[0] === l)?.[3] || ''} Any P-Wave reads this. In full color it needs the camera a little closer than squares do.`.trim() : ''); }
 $('lang').onchange = () => { try { localStorage.setItem('semaphore.lang', $('lang').value); } catch {} lit = null; langNote(); xshow(); };
 $('note').oninput = queue; $('pass').oninput = queue;
 $('lock').onchange = () => { $('passbox').hidden = $('lock').value !== 'pass'; encode(); };
@@ -174,7 +174,7 @@ function xshow() {
   say($('inkmsg'), bad === 'dark' ? 'Make the squares darker than the background, or cameras won’t find the code.' : bad === 'close' ? 'Those two colors are too close for a camera to tell apart.' : '');
   if (!box) { $('xest').textContent = 'Add a note or file first.'; $('xgo').disabled = true; return; }
   const e = self.Export.estimate(box, xo()); $('xwarn').hidden = xo().fps <= 5 || e.frames === 1; const big = e.bytes > 250e6; $('xgo').disabled = !!bad || big;
-  $('xest').textContent = `${e.w} by ${e.h}, ${e.frames === 1 ? 'one still picture' : dur(e.secs) + ' per loop'}, about ${size(Math.round(e.bytes))}. ` + (big ? 'That’s too big to make here. Use a smaller file, a smaller size, or full color.' : $('xl-col').checked ? 'Keep the original file: if a site shrinks it, full color stops working.' : 'Holds up well when sites squash it.');
+  $('xest').textContent = `${e.w} by ${e.h}, ${e.frames === 1 ? 'one still picture' : dur(e.secs) + ' per loop'}, about ${size(Math.round(e.bytes))}. ` + (e.plain ? `There isn’t room for ${$('lang').selectedOptions[0].textContent} at this size, so it will be squares. Choose a larger size to keep it. ` : '') + (big ? 'That’s too big to make here. Use a smaller file, a smaller size, or full color.' : $('xl-col').checked ? 'Keep the original file: if a site shrinks it, full color stops working.' : 'Holds up well when sites squash it.');
 }
 for (const i of ['xk-gif', 'xk-mp4', 'xk-webm', 'xl-bw', 'xl-col', 'ink', 'paper', 'xshape', 'xsize', 'xcalm']) $(i).addEventListener('input', xshow); $('xp').addEventListener('toggle', xshow);
 $('pairs').append(...[['Black on white', '#000000', '#ffffff'], ['Wine on cream', '#7a1020', '#fff1d6'], ['Plum on gold', '#4a0d5e', '#ffd97a'], ['Navy on ice', '#0b2a5b', '#d8f1ff'], ['Forest on lime', '#0f3d2a', '#d9f26b'], ['Ink on coral', '#26120f', '#ff9c84']].map(([n, i, p]) => { const b = el('button', { title: n, ariaLabel: n, onclick() { $('ink').value = i; $('paper').value = p; xshow(); } }); b.style.background = `linear-gradient(135deg, ${i} 50%, ${p} 50%)`; return b; }));
