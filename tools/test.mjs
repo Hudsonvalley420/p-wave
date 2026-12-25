@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const web = new URL('../app/src/main/assets/web/', import.meta.url), read = f => fs.readFileSync(new URL(f, web), 'utf8');
 globalThis.self = globalThis;
 globalThis.ImageData ??= class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
-for (const f of ['codec.js', 'draw.js', 'export.js', 'zxing-wasm.js', 'scan.js']) (0, eval)(read(f));
+for (const f of ['codec.js', 'draw.js', 'export.js', 'zxing-wasm.js', 'scan.js', 'fractal.js']) (0, eval)(read(f));
 globalThis.ZXingWASM = (0, eval)(`(()=>{${read('zxing.js')};return typeof ZXingWASM==='undefined'?self.ZXingWASM:ZXingWASM})()`);
 const C = globalThis.Codec, same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 let failed = 0; const check = (name, ok) => { console.log(ok ? 'ok   ' : 'FAIL ', name); if (!ok) failed++; };
@@ -67,5 +67,26 @@ for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a
   Draw.picture(o.pic || null); const box = fill(2500), gif = new Uint8Array(await (await Export.make(box, { kind: 'gif', fps: 10, long: 400, ...o }, () => true)).arrayBuffer()), R = new C.Receiver();
   for (const im of gifPictures(gif)) for (const f of await Scan.scan(im, false)) { const q = C.Receiver.parse(f.bytes); if (q) R.add(q); }
   check(`GIF in ${name} holds the whole message`, R.done && same(R.done, box));
+}
+// Fractal codes: the carpet. Its error correction must mend what it promises and never pass off a wrong answer; a carpet must read back.
+{
+  const F = globalThis.Fractal; let mended = true, honest = true, carried = true;
+  for (let t = 0; t < 120; t++) { const data = C.rand(200), c = F.guard(data), e = t % 40, at = new Set(); while (at.size < e) at.add(Math.floor(Math.random() * 255)); for (const i of at) c[i] ^= 1 + Math.floor(Math.random() * 255); const r = F.mend(c), good = same(c.subarray(0, 200), data); if (e <= 27) mended &&= good && r === e; else honest &&= r < 0; }
+  check('carpet error correction mends up to 27 wrong bytes in 255', mended); check('and admits it when there are more', honest);
+  for (const len of [0, 1, 200, F.CAP]) { const p = C.rand(len); carried &&= same(F.decode(F.encode(p)), p); } check('a packet goes into a carpet block and comes back', carried);
+  for (const [n, col] of [[1, false], [2, true], [4, true], [8, false]]) {
+    let ok = true;
+    for (const s of [4, 7]) {
+      const p = Array.from({ length: n * (col ? 3 : 1) }, () => C.rand(F.CAP)), r = F.cells(p.map(F.encode), n, col), W = r.w * s, H = r.h * s, d = new Uint8ClampedArray(W * H * 4).fill(255);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = r.px[(y / s | 0) * r.w + (x / s | 0)], o = (y * W + x) * 4; if (col ? v & 1 : v) d[o] = 0; if (col ? v & 2 : v) d[o + 1] = 0; if (col ? v & 4 : v) d[o + 2] = 0; }
+      for (const still of [false, true]) { const got = await F.scan(new ImageData(d, W, H), still); ok &&= p.every(x => got.some(y => same(x, y.bytes))); }
+    }
+    check(`a carpet of ${n} block${n > 1 ? 's' : ''} in ${col ? 'full color' : 'two colors'} reads back`, ok);
+  }
+  // a whole message through carpets: lock, split, draw, read, rebuild, open
+  const key = C.rand(32), box = await C.seal({ name: 'note.txt', type: 'text/plain', text: true }, new TextEncoder().encode('carpet '.repeat(400)), { key }), S = new C.Sender(box, F.CAP, 2), R = new C.Receiver(); let seq = 0;
+  for (let f = 0; f < 60 && !R.done; f++) { const p = [S.packet(seq++), S.packet(seq++)], r = F.cells(p.map(F.encode), 2, false), s = 4, W = r.w * s, H = r.h * s, d = new Uint8ClampedArray(W * H * 4).fill(255); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (r.px[(y / s | 0) * r.w + (x / s | 0)]) { const o = (y * W + x) * 4; d[o] = d[o + 1] = d[o + 2] = 0; } if (f % 3 === 1) continue; // every third frame is missed
+    for (const g of await F.scan(new ImageData(d, W, H), false)) { const q = C.Receiver.parse(g.bytes); if (q) R.add(q); } }
+  check('a locked note crosses in carpets, with frames missed, and opens', !!R.done && new TextDecoder().decode((await C.open(R.done, { key })).data).startsWith('carpet carpet'));
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }

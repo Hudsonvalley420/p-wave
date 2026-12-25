@@ -12,8 +12,13 @@ const N = self.PWaveApp || null, screenMode = m => { try { N?.screen(m); } catch
 async function copyText(t, secret) { if (N) { N.copy(t, !!secret); return; } await navigator.clipboard.writeText(t); }
 
 /* ---------- tabs ---------- */
-const tabs = ['send', 'get', 'keys'];
-function show(t) { for (const x of tabs) { $('p-' + x).hidden = x !== t; $('t-' + x).setAttribute('aria-selected', x === t); } if (t !== 'get') stopCam(); if (t === 'send') resize(); if (t === 'get' && got && !out) unlock(); if (t !== 'keys') drawKeys(); }
+const tabs = ['send', 'get', 'keys', 'frac'];
+let kind = 'grid'; // what the camera is looking for: grid codes, or fractal ones
+function show(t) {
+  for (const x of tabs) { $('p-' + x).hidden = x !== t; $('t-' + x).setAttribute('aria-selected', x === t); } if (t !== 'get' && t !== 'frac') stopCam(); if (t === 'send') resize(); kind = t === 'frac' ? 'fractal' : 'grid';
+  if (t === 'frac') { $('frA').append($('rxa')); $('fr').append($('rxb')); flit = 0; } else if (t === 'get') { $('getA').append($('rxa')); $('p-get').append($('rxb')); } // the Fractal tab has a reader of its own: the same parts, set to look for fractals
+  if ((t === 'get' || t === 'frac') && got && !out) unlock(); if (t !== 'keys') drawKeys();
+}
 for (const t of tabs) $('t-' + t).onclick = () => show(t);
 
 /* ---------- dialectics: a secret key and the group that shares it, under one name (called circles before 1.2) ---------- */
@@ -43,6 +48,7 @@ function drawKeys() {
   sel.replaceChildren(...ring.map(k => el('option', { value: k.id, textContent: k.name })), el('option', { value: 'pass', textContent: 'A passphrase' }));
   sel.value = [...sel.options].some(o => o.value === was) ? was : sel.options[0].value; $('passbox').hidden = sel.value !== 'pass'; if (was && sel.value !== was) queue();
   const hear = $('hear').value; $('hear').replaceChildren(el('option', { value: '', textContent: 'Any of mine' }), ...ring.map(k => el('option', { value: k.id, textContent: k.name }))); $('hear').value = ring.some(k => k.id === hear) ? hear : '';
+  const fl = $('flock').value; $('flock').replaceChildren(...ring.map(k => el('option', { value: k.id, textContent: k.name }))); if (ring.some(k => k.id === fl)) $('flock').value = fl; else if (fl) fqueue();
   if (!ring.some(k => k.id === picked)) picked = ring[0]?.id || null; $('which').replaceChildren(...ring.map(k => el('option', { value: k.id, textContent: k.name }))); $('which').value = picked; $('which').closest('label').hidden = ring.length < 2; $('mkname').placeholder = nextName();
   $('list').replaceChildren(...ring.filter(k => k.id === picked).map(k => {
     let title = el('b', { textContent: k.name });
@@ -146,10 +152,11 @@ let wake = null; const awake = async on => { try { if (on) wake = await navigato
 function full(on) { $('stage').classList.toggle('full', on); screenMode(on ? 'show' : 'off'); document.body.style.overflow = on ? 'hidden' : ''; awake(on); if (on && !N) $('stage').requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); resize(); (on ? $('exit') : $('full')).focus(); }
 /* fast flashing can trigger seizures: say so first, and offer a speed that stays under three flashes a second */
 const CALM = 5; let warned = false; try { warned = localStorage.getItem('semaphore.flash') === 'ok'; } catch {}
-$('full').onclick = () => { const c = cfg(); if (!sender) return; if (warned || sender.K === 1 || c.fps <= CALM) return full(true); $('frate').textContent = c.fps; $('flash').showModal(); };
+let asked = 'grid'; // which tab the warning was raised for
+$('full').onclick = () => { const c = cfg(); if (!sender) return; if (warned || sender.K === 1 || c.fps <= CALM) return full(true); asked = 'grid'; $('frate').textContent = c.fps; $('flash').showModal(); };
 const agree = () => { if ($('fskip').checked) { warned = true; try { localStorage.setItem('semaphore.flash', 'ok'); } catch {} } $('flash').close(); };
-$('fgo').onclick = () => { agree(); full(true); }; $('fno').onclick = () => $('flash').close();
-$('fcalm').onclick = () => { agree(); $('pre-0').click(); full(true); }; $('exit').onclick = () => full(false);
+$('fgo').onclick = () => { agree(); (asked === 'frac' ? ffull : full)(true); }; $('fno').onclick = () => $('flash').close();
+$('fcalm').onclick = () => { agree(); if (asked === 'frac') { $('fs-0').click(); ffull(true); } else { $('pre-0').click(); full(true); } }; $('exit').onclick = () => full(false);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('stage').classList.contains('full')) full(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('stage').classList.contains('full')) full(false); });
 /* language: how the code looks. The reader needs no setting for it */
@@ -239,7 +246,7 @@ const rx = new C.Receiver(), vid = $('vid'), shot = document.createElement('canv
 let pool = null, stream = null, running = false, roi = null, frames = 0, miss = 0, since = 0, got = null, nk = null, out = null, run = 0, phase = 'aim', spent = 0, news = [];
 function inline() { // no workers: scan in the page
   let p = null; const load = src => new Promise((r, j) => document.head.append(el('script', { src, onload: r, onerror: () => j(new Error('A part of the page did not load.')) })));
-  return { busy: false, async scan(im, st) { await (p ||= load('zxing.js').then(() => load('zxing-wasm.js')).then(() => load('scan.js'))); return self.Scan.scan(im, st); } };
+  return { busy: false, async scan(im, st) { await (p ||= load('zxing.js').then(() => load('zxing-wasm.js')).then(() => load('scan.js'))); return (kind === 'fractal' ? self.Fractal : self.Scan).scan(im, st); } };
 }
 function makePool() {
   return pool ||= (async () => {
@@ -248,7 +255,7 @@ function makePool() {
       const wait = new Map(); let id = 0; const bad = () => { res(null); for (const r of wait.values()) r([]); wait.clear(); };
       w.onerror = bad; setTimeout(() => res(null), 20000);
       w.onmessage = ({ data: d }) => { if (d.ready) return res(me); if (d.failed) return bad(); wait.get(d.id)?.(d.found); wait.delete(d.id); };
-      const me = { busy: false, scan: (im, st) => new Promise(r => { wait.set(++id, r); w.postMessage({ id, w: im.width, h: im.height, buf: im.data.buffer, still: st }, [im.data.buffer]); }) };
+      const me = { busy: false, scan: (im, st) => new Promise(r => { wait.set(++id, r); w.postMessage({ id, w: im.width, h: im.height, buf: im.data.buffer, still: st, kind }, [im.data.buffer]); }) };
     });
     const n = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)), a = (await Promise.all(Array.from({ length: n }, one))).filter(Boolean);
     self.__workers = a.length; return a.length ? a : [inline()];
@@ -274,17 +281,20 @@ function seen(found, now, k, ox, oy, me) { if (stream) aim(found, now, k, ox, oy
 const VER = new Map(Array.from({ length: 40 }, (_, i) => [C.capacity(i + 1), i + 1]));
 let past = [], shown = 0, goodSince = 0, marks = null, buzzed = false;
 const buzz = ms => { try { if (N) return N.buzz(ms); navigator.vibrate?.(ms); } catch {} };
+const other = b => b[0] === 0xA7 && ((b.length === 2 && b[1] === 0xFE) || (b.length === 4 && b[1] === 3)); // a code of the other kind: a grid code seen from the Fractal tab, or a fractal's seed seen from Receive
+const faint = b => b.length === 2 && b[0] === 0xA7 && b[1] === 0xFD; // a fractal block that was found but couldn't all be read
 function aim(found, now, k, ox, oy) {
-  const at = [];
+  const at = [], wrong = found.some(f => other(f.bytes)), dim = found.some(f => faint(f.bytes));
   for (const { bytes, pos } of found) {
+    if (other(bytes) || faint(bytes)) continue;
     const q = C.Receiver.parse(bytes); if (q?.shown) shown = q.shown; const c = [pos.topLeft, pos.topRight, pos.bottomRight, pos.bottomLeft].map(p => [p.x / k + ox, p.y / k + oy]);
     const x = (c[0][0] + c[2][0]) / 2, y = (c[0][1] + c[2][1]) / 2, side = Math.hypot(c[0][0] - c[1][0], c[0][1] - c[1][1]), same = at.find(a => Math.hypot(a.x - x, a.y - y) < side / 2);
-    if (same) same.n++; else at.push({ x, y, c, n: 1, dot: side / ((VER.get(bytes.length) || 25) * 4 + 17) });
+    if (same) same.n++; else at.push({ x, y, c, n: 1, dot: side / (kind === 'fractal' ? F.G : (VER.get(bytes.length) || 25) * 4 + 17) });
   }
   /* codes that lie across the short side of the picture have no room to get bigger: turning helps, moving closer doesn't */
   const X = at.flatMap(a => a.c.map(p => p[0])), Y = at.flatMap(a => a.c.map(p => p[1])), bw = Math.max(...X) - Math.min(...X), bh = Math.max(...Y) - Math.min(...Y), across = vid.videoWidth < vid.videoHeight ? bw > bh * 1.2 : bh > bw * 1.2;
-  if (at.length) past.push({ t: now, across, all: at.length >= Math.max(1, shown) && at.every(a => a.n >= 3), n: at.length, dot: Math.min(...at.map(a => a.dot)), col: at.some(a => a.n > 1) });
-  past = past.filter(p => now - p.t < 1500); const near = past.filter(p => now - p.t < 500), most = Math.max(0, ...near.map(p => p.n)), want = Math.max(1, shown), dot = Math.max(0, ...near.map(p => p.dot)), small = dot < (near.some(p => p.col) ? 5 : 3) && near.filter(p => p.all).length < near.length / 2, // small squares are fine if every layer reads anyway
+  if (at.length) past.push({ t: now, across, all: at.length >= Math.max(1, shown) && at.every(a => a.n >= 3), n: at.length, dot: Math.min(...at.map(a => a.dot)), col: at.some(a => a.n > 1), dim });
+  past = past.filter(p => now - p.t < 1500); const near = past.filter(p => now - p.t < 500), most = Math.max(0, ...near.map(p => p.n)), want = Math.max(1, shown), dot = Math.max(0, ...near.map(p => p.dot)), small = near.filter(p => p.dim).length > near.length / 2 || dot < (near.some(p => p.col) ? 5 : 3) && near.filter(p => p.all).length < near.length / 2, // small squares are fine if every layer reads anyway
      good = most >= want && !small, turn = near.at(-1)?.across;
   goodSince = good ? goodSince || now : 0; if (dot) tally.dot = dot;
   if ($('stand').checked && phase !== 'key') { if (!locked && goodSince && now - goodSince > 700 && now > lockTry && at.length >= want) { const m = Math.max(bw, bh) * 0.08 + 16, x = Math.max(0, Math.floor(Math.min(...X) - m)), y = Math.max(0, Math.floor(Math.min(...Y) - m)); roi = { a: Math.min(...X), b: Math.max(...X), c: Math.min(...Y), d: Math.max(...Y), x, y, w: Math.min(vid.videoWidth, Math.ceil(Math.max(...X) + m)) - x, h: Math.min(vid.videoHeight, Math.ceil(Math.max(...Y) + m)) - y }; lockOn(true); } else if (locked && !past.length) { lockOn(false); roi = null; lockTry = now + 2500; } } // wait a little before trying again
@@ -293,6 +303,8 @@ function aim(found, now, k, ox, oy) {
   if (phase === 'key') msg = near.length ? "That's a file or note, not a dialectic." : 'Point at the code the other device is sharing.';
   else if (phase === 'aim') { ok = good; msg = !most ? vid.videoWidth < vid.videoHeight ? "Point at the sender's screen. If it shows two codes side by side, turn the phone sideways." : "Point at the sender's screen, filling the picture." : most < want ? `${most} of ${want} codes in view. Move back, or turn the phone sideways.` : small ? turn ? 'All in view, but small. Turn the phone sideways.' : 'All in view, but small. Move closer.' : 'Lined up. Start when you’re ready.'; if (good && $('auto').checked && now - goodSince > 800) begin(); }
   else { const lost = !past.length; msg = lost ? 'Lost the code. Get it back in the picture.' : Math.max(...past.map(p => p.n)) < want ? `Only ${Math.max(...past.map(p => p.n))} of ${want} codes in view. Move back a little.` : small ? turn ? 'Reading, but small. Turn the phone sideways for more speed.' : 'Reading, but small. Move closer for more speed.' : 'Good. Hold it there.'; ok = !lost && good; if (lost && !buzzed) buzz(80); buzzed = lost; rates(now, lost); }
+  if (dim && !most && phase !== 'key') { msg = 'Found the carpet, but it’s too small or blurred to read. Move closer and hold steady.'; ok = false; }
+  if (wrong && !most && phase !== 'key') { msg = kind === 'fractal' ? 'That’s a grid code. Close this and read it from the Receive tab.' : 'That’s a fractal. Close this and read it from the Fractal tab.'; ok = false; }
   const a = $('aim'); if (a.textContent !== msg) a.textContent = msg; a.classList.toggle('ok', ok);
 }
 let drawn = 0;
@@ -414,7 +426,7 @@ $('load').onchange = async () => {
   if (f.type.startsWith('image/')) {
     $('stat').textContent = 'Reading the picture…';
     if (f.type === 'image/gif' && self.ImageDecoder) { try { const any = await readGif(f); if (!got && !nk) say($('camerr'), any ? 'Read part of it, but some codes were too damaged. A larger or less squashed copy may work.' : "Couldn't find a code in that GIF."); } catch (e) { say($('camerr'), "Couldn't read that GIF: " + e.message); } return; }
-    try { const r = await readPicture(f); r.forEach(x => take(x.bytes)); if (!got && !nk) say($('camerr'), r.length ? 'Read part of it. Load another picture, closer or sharper, to add the rest.' : "Couldn't find a code in that picture. Try a sharper one with the whole code in view."); }
+    try { const r = await readPicture(f); r.forEach(x => take(x.bytes)); if (!got && !nk) say($('camerr'), r.some(x => other(x.bytes)) ? kind === 'fractal' ? 'That’s a grid code. Load it from the Receive tab.' : 'That’s a fractal. Load it from the Fractal tab.' : r.length ? 'Read part of it. Load another picture, closer or sharper, to add the rest.' : "Couldn't find a code in that picture. Try a sharper one with the whole code in view."); }
     catch (e) { say($('camerr'), "Couldn't read that picture: " + e.message); } return;
   }
   $('view').prepend(vid); $('view').hidden = false; $('stat').textContent = 'Reading the recording…'; vid.src = URL.createObjectURL(f); vid.loop = false; let pass = 0;
@@ -434,7 +446,51 @@ if (N) {
     catch { blank(''); say($('senderr'), "Couldn't open what was shared. Try choosing the file here instead."); }
   };
   /* the phone's Back: close what is open, then go to the first tab, then leave */
-  self.pwaveBack = () => { if ($('flash').open) { $('flash').close(); return true; } if (!$('eye').hidden) { stopCam(); return true; } if ($('stage').classList.contains('full')) { full(false); return true; } if ($('p-send').hidden) { show('send'); return true; } return false; };
+  self.pwaveBack = () => { if ($('flash').open) { $('flash').close(); return true; } if (!$('eye').hidden) { stopCam(); return true; } if ($('stage').classList.contains('full')) { full(false); return true; } if ($('fstage').classList.contains('full')) { ffull(false); return true; } if ($('p-send').hidden) { show('send'); return true; } return false; };
 }
-loadKeys().then(() => { drawKeys(); preset(pick); if (tune) { $('ver').value = tune.v; $('num').value = tune.n; $('fps').value = tune.fps; $('col').checked = !!tune.col; tuned(); } encode(); self.pwaveShared?.(); });
+/* ---------- the Fractal tab: a writer of its own. Its reader is the camera above, set to look for fractals ---------- */
+const F = self.Fractal, FS = [['Calm', 5], ['Steady', 10], ['Quick', 15]]; let fbox = null, fsend = null, fseq = 0, flast = 0, flit = 0, fjob = 0, ffile = null, ftimer = 0, flabel = '';
+$('fblocks').append(...[1, 2, 4, 8].map((n, i) => el('label', {}, el('input', { type: 'radio', name: 'fb', id: 'fb-' + n, value: n, checked: i === 0 }), String(n))));
+$('fspeeds').append(...FS.map(([n, f], i) => el('label', {}, el('input', { type: 'radio', name: 'fs', id: 'fs-' + i, value: i, checked: i === (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1) }), n, el('small', { textContent: f + ' a second' }))));
+/* a message that fits in one block is shown as one block, in two colors, and never moves */
+const fcfg = () => { const c = { n: +document.querySelector('[name=fb]:checked').value, fps: FS[+document.querySelector('[name=fs]:checked').value][1], col: $('fcol').checked }; if (fbox && fbox.length + C.POVER <= F.CAP) { c.n = 1; c.col = false; } return c; };
+function fqueue() { clearTimeout(ftimer); ftimer = setTimeout(fencode, 250); }
+function fblank(msg) { fbox = fsend = null; $('fest').textContent = msg; $('ffull').disabled = true; $('fsmall').hidden = true; const c = $('fcode'); c.width = c.width; }
+async function fencode() {
+  const me = ++fjob; say($('ferr'));
+  try {
+    let meta, data; const k = ring.find(x => x.id === $('flock').value) || ring[0]; if (!k) return fblank('');
+    if ($('fw-file').checked) { if (!ffile) return fblank('Choose a file to light up the carpet.'); if (ffile.size > 20e6) return fblank('That file is over 20 MB. It would take too long to send this way.'); meta = { name: ffile.name, type: ffile.type }; data = new Uint8Array(await ffile.arrayBuffer()); }
+    else { const t = $('fnote').value; if (!t) return fblank('Write a note to light up the carpet.'); meta = { name: 'note.txt', type: 'text/plain', text: true }; data = new TextEncoder().encode(t); }
+    const b = await C.seal(meta, data, { key: k.key }); if (me !== fjob) return; fbox = b; flabel = k.name; fbuild();
+  } catch (e) { if (me === fjob) { fblank(''); say($('ferr'), "Couldn't prepare that: " + e.message); } }
+}
+function fbuild() {
+  if (!fbox) return; const c = fcfg(); fsend = new C.Sender(fbox, F.CAP, c.n); fseq = 0; flit = 0; $('ffull').disabled = false; const per = c.n * (c.col ? 3 : 1), need = C.need(fsend.K);
+  $('fest').textContent = fsend.K === 1 ? `${size(fbox.length)}, locked with ${flabel}. One clear look is enough.` : `${size(fbox.length)}, locked with ${flabel}. About ${dur(need / per / c.fps)} at best (${size(per * c.fps * fsend.B)} a second), longer when frames are missed. This preview is still: it starts moving in full screen.`;
+  $('fbarinfo').textContent = $('fest').textContent.split('. ')[1];
+}
+function fpaint(r, col) {
+  const st = $('fstage'), dpr = devicePixelRatio || 1, w = st.clientWidth * dpr, h = (st.clientHeight - (st.classList.contains('full') ? 64 : 0)) * dpr, best = Math.min(w / r.w, h / r.h), s = Math.max(1, Math.floor(best)), cv = $('fcode');
+  const im = new ImageData(r.w, r.h), px = new Uint32Array(im.data.buffer), t = col ? LUT.col : LUT.bw; for (let i = 0; i < px.length; i++) px[i] = t[r.px[i]];
+  const c = fpaint.t ||= document.createElement('canvas'); c.width = r.w; c.height = r.h; c.getContext('2d').putImageData(im, 0, 0);
+  if (cv.width !== r.w * s || cv.height !== r.h * s) { cv.width = r.w * s; cv.height = r.h * s; } const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(c, 0, 0, cv.width, cv.height);
+  cv.style.width = r.w * (best < 1 ? best : s) / dpr + 'px'; $('fsmall').hidden = best >= 3;
+}
+function ftick(t) {
+  requestAnimationFrame(ftick); if (!fsend || $('p-frac').hidden || $('fw').hidden) return; const c = fcfg(), gap = 1000 / c.fps, st = $('fstage'); if (flit && (fsend.K === 1 || !st.classList.contains('full'))) return; // the preview stays still
+  if (flit && t - flast < gap - 4) return; flast = flit && t - flast < 2 * gap ? flast + gap : t; flit = 1;
+  const list = []; for (let i = c.n * (c.col ? 3 : 1); i--;) list.push(F.encode(fsend.packet(fseq++))); fpaint(F.cells(list, c.n, c.col, st.clientHeight > st.clientWidth * 1.2), c.col);
+}
+requestAnimationFrame(ftick); new ResizeObserver(() => { flit = 0; }).observe($('fstage'));
+function ffull(on) { $('fstage').classList.toggle('full', on); screenMode(on ? 'show' : 'off'); document.body.style.overflow = on ? 'hidden' : ''; awake(on); if (on && !N) $('fstage').requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); flit = 0; (on ? $('fexit') : $('ffull')).focus(); }
+$('ffull').onclick = () => { const c = fcfg(); if (!fsend) return; if (warned || fsend.K === 1 || c.fps <= CALM) return ffull(true); asked = 'frac'; $('frate').textContent = c.fps; $('flash').showModal(); };
+$('fexit').onclick = () => ffull(false);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('fstage').classList.contains('full')) ffull(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('fstage').classList.contains('full')) ffull(false); });
+$('fnote').oninput = fqueue; $('flock').onchange = fencode; $('fcol').onchange = fbuild; for (const r of document.querySelectorAll('[name=fb],[name=fs]')) r.onchange = fbuild;
+const fwhat = () => { $('fnotebox').hidden = $('fw-file').checked; $('ffilebox').hidden = !$('fw-file').checked; fencode(); }; $('fw-note').onchange = $('fw-file').onchange = fwhat;
+$('ffile').onchange = () => { ffile = $('ffile').files[0] || null; $('ffileinfo').textContent = ffile ? `${ffile.name}, ${size(ffile.size)}` : 'No file chosen.'; fencode(); };
+$('fm-w').onchange = $('fm-r').onchange = () => { const r = $('fm-r').checked; $('fw').hidden = r; $('fr').hidden = !r; if (!r) { stopCam(); flit = 0; } };
+loadKeys().then(() => { drawKeys(); fencode(); preset(pick); if (tune) { $('ver').value = tune.v; $('num').value = tune.n; $('fps').value = tune.fps; $('col').checked = !!tune.col; tuned(); } encode(); self.pwaveShared?.(); });
 }

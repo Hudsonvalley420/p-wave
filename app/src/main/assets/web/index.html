@@ -38,17 +38,17 @@ main{max-width:1080px;margin:auto;padding:20px 16px 48px}
 </style>
 <header class="top">
 <claude-header><svg class="flag" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 7v26M10 7v26M14.5 7v26M17.5 7v26M20 7v26M22.5 7v26M25.5 7v26M30 7v26M36 7v26"/></svg><h1>P-Wave</h1></claude-header>
-<nav role="tablist"><button role="tab" id="t-send" aria-selected="true">Send</button><button role="tab" id="t-get" aria-selected="false">Receive</button><button role="tab" id="t-keys" aria-selected="false">Dialectics</button></nav>
+<nav role="tablist"><button role="tab" id="t-send" aria-selected="true">Send</button><button role="tab" id="t-get" aria-selected="false">Receive</button><button role="tab" id="t-keys" aria-selected="false">Dialectics</button><button role="tab" id="t-frac" aria-selected="false">Fractal</button></nav>
 </header>
 <main>
 
 <style>
 .two{display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}@media(min-width:820px){.two{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
 #picthumb{width:72px;height:48px;border-radius:6px;border:1px solid var(--line);flex:none}
-#stage{background:#fff;border-radius:8px;display:grid;place-items:center;aspect-ratio:1;max-height:62vh;width:100%;overflow:hidden;position:relative}
-#stage canvas{image-rendering:pixelated;display:block}
-#stage.full{position:fixed;inset:0;z-index:9;border-radius:0;max-height:none;aspect-ratio:auto;height:100dvh;padding-bottom:64px}
-#stage #bar{display:none}#stage.full #bar{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;padding:8px 14px;gap:12px;align-items:center;justify-content:space-between;background:#2a0d10;color:#fff1df}
+#stage,#fstage{background:#fff;border-radius:8px;display:grid;place-items:center;aspect-ratio:1;max-height:62vh;width:100%;overflow:hidden;position:relative}
+#stage canvas,#fstage canvas{image-rendering:pixelated;display:block}
+#stage.full,#fstage.full{position:fixed;inset:0;z-index:9;border-radius:0;max-height:none;aspect-ratio:auto;height:100dvh;padding-bottom:64px}
+#stage #bar,#fstage #fbar{display:none}#stage.full #bar,#fstage.full #fbar{display:flex;position:absolute;left:0;right:0;bottom:0;height:64px;padding:8px 14px;gap:12px;align-items:center;justify-content:space-between;background:#2a0d10;color:#fff1df}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .seg label{position:relative;padding:8px 4px;min-height:44px;display:grid;place-content:center;text-align:center;cursor:pointer;font-weight:600;line-height:1.2;background:var(--card)}.seg input{position:absolute;opacity:0;width:1px!important;height:1px;min-height:0!important}
 .seg label:has(:checked){background:var(--acc);color:var(--accink)}.seg label:has(:focus-visible){outline:3px solid var(--ink);outline-offset:-3px}.seg small{font-weight:500;font-size:13px}
@@ -103,15 +103,15 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 .big{font:700 44px/1 "Barlow Condensed",sans-serif}
 </style>
 <section id="p-get" class="two" hidden>
-<div class="stackv">
-<h2>Receive</h2><p id="howto">Open the camera and line up the sender's codes. Nothing is collected until you press Start receiving, so take your time. It reads every language by itself. Codes can flash quickly: if flashing affects you, ask the sender to use Calm.</p>
-<div id="view" hidden><video id="vid" playsinline muted></video></div>
+<div class="stackv" id="getA">
+<h2>Receive</h2><p id="howto">Open the camera and line up the sender's codes. Nothing is collected until you press Start receiving, so take your time. It reads every language by itself; fractals are read from the Fractal tab. Codes can flash quickly: if flashing affects you, ask the sender to use Calm.</p>
+<div id="rxa" class="stackv"><div id="view" hidden><video id="vid" playsinline muted></video></div>
 <label class="f">Listen for<select id="hear"></select></label>
 <div class="row"><button class="go" id="cam">Open camera</button><label class="btn"><input type="file" id="load" class="vh" accept="video/*,image/*">Load a video or picture</label></div>
 <p id="camerr" class="err" hidden></p>
-<details id="cams"><summary>Camera options</summary><label class="row"><input type="checkbox" id="fast"> <span>Ask for 60 pictures a second. Try it with Turbo and Surge in good light. It uses more battery.</span></label></details>
+<details id="cams"><summary>Camera options</summary><label class="row"><input type="checkbox" id="fast"> <span>Ask for 60 pictures a second. Try it with Turbo and Surge in good light. It uses more battery.</span></label></details></div>
 </div>
-<div class="stackv">
+<div class="stackv" id="rxb">
 <div id="prog" class="stackv"><div class="big" id="pct">0%</div><div class="bar"><i id="fill"></i></div><p id="stat" class="dim" aria-live="polite">Nothing received yet. Missed frames are fine: it keeps collecting until it has enough.</p><p id="tech" class="dim" hidden></p></div>
 <div id="need" class="res stackv" hidden><h2>All received, still locked</h2><p id="needmsg"></p><form id="unlock" class="stackv"><label class="f">Passphrase<input id="pass-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="go">Unlock</button></form><p id="needErr" class="err" hidden></p><div class="row"><button id="drop">Discard it</button></div></div>
 <div id="newkey" class="res stackv" hidden><h2>New dialectic</h2><p id="nkmsg"></p><label class="f">Name it on this device<input id="nkname" maxlength="30" autocomplete="off"></label><p id="nkerr" class="err" role="alert" hidden></p><div class="row"><button class="go" id="nkadd">Add it</button><button id="nkno">Ignore</button></div></div>
@@ -123,6 +123,29 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 #list{display:grid;gap:12px}.key{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:grid;gap:10px}
 .key b{font-size:19px}.key canvas{background:#fff;border-radius:6px;max-width:100%;image-rendering:pixelated;justify-self:start}
 </style>
+<section id="p-frac" hidden class="stackv">
+<div class="seg" role="radiogroup" aria-label="Write or read a fractal"><label><input type="radio" name="fm" id="fm-w" checked>Write</label><label><input type="radio" name="fm" id="fm-r">Read</label></div>
+<div id="fw" class="two">
+<div class="stackv">
+<div id="fstage"><canvas id="fcode" aria-label="Animated fractal code for the message"></canvas><div id="fbar"><span id="fbarinfo"></span><button id="fexit">Close</button></div></div>
+<p id="fest" aria-live="polite"></p>
+<p id="fsmall" class="dim" hidden>The cells are small at this size. Go full screen, or use fewer blocks.</p>
+<div class="row"><button class="go" id="ffull" disabled>Show full screen</button></div>
+<p id="ferr" class="err" hidden></p>
+</div>
+<div class="stackv">
+<h2>Fractal</h2><p class="dim">A carpet. The message sits in the solid parts, and the holes hold the marks a reader steers by. Only the Fractal tab reads it, in P-Wave 1.6 or later. More blocks carry more, and need the camera closer.</p>
+<div class="seg" role="radiogroup" aria-label="What to send"><label><input type="radio" name="fwhat" id="fw-note" checked>Note</label><label><input type="radio" name="fwhat" id="fw-file">File</label></div>
+<label class="f" id="fnotebox">Note<textarea id="fnote" rows="4">Sample note: point another P-Wave's Fractal tab at this carpet.</textarea></label>
+<div id="ffilebox" hidden class="stackv"><label class="btn"><input type="file" id="ffile" class="vh">Choose a file (up to 20 MB)</label><p id="ffileinfo" class="dim">No file chosen.</p></div>
+<label class="f">Lock with<select id="flock"></select></label>
+<div class="f">Blocks<div class="seg" role="radiogroup" aria-label="Blocks" id="fblocks"></div></div>
+<div class="f">Speed<div class="seg" role="radiogroup" aria-label="Speed" id="fspeeds"></div></div>
+<label class="row"><input type="checkbox" id="fcol"> <span>Full color: three times as much in every frame</span></label>
+</div>
+</div>
+<div id="fr" class="two" hidden><div class="stackv" id="frA"><h2>Read a fractal</h2><p>Open the camera and line up the sender's carpet with every block in the picture. Nothing is collected until you press Start receiving. Carpets can flash quickly: if flashing affects you, ask the sender to use Calm.</p></div></div>
+</section>
 <section id="p-keys" hidden class="two">
 <div class="stackv"><h2>Your dialectics</h2><p id="dups" class="res" hidden>Circle keys are now called dialectics. Yours still work, and any that shared a name now have names of their own. Press Rename to change one. The ID under each name is the same on every device that shares it.</p><label class="f">Show<select id="which"></select></label><div id="list"></div></div>
 <div class="stackv"><h2>How locking works</h2>
@@ -165,6 +188,7 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <button id="shut">Close</button></div>
 </div>
 <script src="codec.js"></script>
+<script src="fractal.js"></script>
 <script src="draw.js"></script>
 <script src="export.js"></script>
 <script src="app.js"></script>

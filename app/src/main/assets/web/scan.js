@@ -44,5 +44,7 @@ async function scan(img, isStill) {
   misses = all.length ? 0 : misses + 1; if (misses > 6) { color = false; misses = 0; }
   return all;
 }
-root.Scan = { init, scan };
+/* every QR code in the frame with where it is, read in grey: fractal codes take their first fix from one */
+const find = async (img, isStill) => { await init(); return read(img, { ...(isStill ? still : live), maxNumberOfSymbols: 12 }); };
+root.Scan = { init, scan, find };
 })(self);
