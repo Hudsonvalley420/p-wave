@@ -85,7 +85,7 @@ const PRE = [['Calm', 27, 2, 5, true], ['Normal', 22, 2, 10, false], ['Fast', 30
 let pick = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : N ? 4 : 1; try { const p = localStorage.getItem('semaphore.speed'); if (p !== null && PRE[p]) pick = +p; } catch {}
 let tune = null; try { tune = JSON.parse(localStorage.getItem('semaphore.tune')); } catch {} // the person's own slider settings, if those were used last
 const Q = 4; // white margin, in modules
-let box = null, label = '', sender = null, seq = 0, job = 0, timer = 0, last = 0, grid = [1, 1], lit = null, file = null;
+let box = null, label = '', sender = null, seq = 0, job = 0, timer = 0, last = 0, grid = [1, 1], lit = null, hasPic = false, file = null;
 $('presets').append(...PRE.map(([n, v, c, f, col], i) => { const r = el('input', { type: 'radio', name: 'pre', id: 'pre-' + i, checked: !tune && i === pick }); r.onchange = () => { preset(i); try { localStorage.setItem('semaphore.speed', i); localStorage.removeItem('semaphore.tune'); } catch {} }; return el('label', {}, r, n, el('small', { textContent: Math.round((C.capacity(v) - C.POVER) * c * f * (col ? 3 : 1) / 1e3) + ' KB/s' })); }));
 function preset(i) { const [, v, n, f, c] = PRE[i]; $('ver').value = v; $('num').value = n; $('fps').value = f; $('col').checked = c; tuned(); }
 const dials = () => ({ v: +$('ver').value, n: +$('num').value, fps: +$('fps').value, col: $('col').checked });
@@ -114,16 +114,18 @@ function rebuild() {
 const LUT = { bw: Uint32Array.of(0xFFFFFFFF, 0xFF000000), col: Uint32Array.from({ length: 8 }, (_, i) => (0xFF000000 | (i & 1 ? 0 : 0xFF) | (i & 2 ? 0 : 0xFF00) | (i & 4 ? 0 : 0xFF0000)) >>> 0) };
 /* lang: how the cells are drawn (see draw.js). Squares take the quick path below */
 function paint(cv, codes, cols, rows, col, s, lang) {
+  const L = self.Draw.tinted(lang, col) ? self.Draw.look(cols * (codes[0].n + Q) + Q, rows * (codes[0].n + Q) + Q) : null; // Abstract 4 in two colors: the picture's own colors
   if (self.Draw.usable(lang, s)) {
     const r = self.Draw.raster(codes.map(c => c.m), codes[0].n, cols, rows, col, s, lang, (performance.now() / 4000) % 1), t = col ? LUT.col : LUT.bw; if (cv.width !== r.w || cv.height !== r.h) { cv.width = r.w; cv.height = r.h; }
     if (paint.im?.width !== r.w || paint.im.height !== r.h) { paint.im = new ImageData(r.w, r.h); paint.px = new Uint32Array(paint.im.data.buffer); }
-    const px = paint.px, src = r.px; for (let i = 0; i < src.length; i++) px[i] = t[src[i]]; cv.getContext('2d').putImageData(paint.im, 0, 0); return;
+    const px = paint.px, src = r.px; if (L) self.Draw.tint(src, r.w, r.h, s, L, px); else for (let i = 0; i < src.length; i++) px[i] = t[src[i]]; cv.getContext('2d').putImageData(paint.im, 0, 0); return;
   }
   const n = codes[0].n, W = cols * (n + Q) + Q, H = rows * (n + Q) + Q, im = new ImageData(W, H), px = new Uint32Array(im.data.buffer).fill(0xFFFFFFFF);
   codes.forEach(({ m }, i) => {
     const cell = col ? Math.floor(i / 3) : i, x0 = Q + (cell % cols) * (n + Q), y0 = Q + Math.floor(cell / cols) * (n + Q), kill = col ? ~(255 << (i % 3) * 8) : 0xFF000000;
     for (let y = 0, k = 0; y < n; y++) for (let x = 0, o = (y0 + y) * W + x0; x < n; x++, k++, o++) if (m[k]) px[o] = (px[o] & kill) >>> 0;
   });
+  if (L) for (let o = 0; o < px.length; o++) px[o] = px[o] === 0xFFFFFFFF ? L.light[o] : L.dark[o];
   const t = paint.t ||= document.createElement('canvas'); t.width = W; t.height = H; t.getContext('2d').putImageData(im, 0, 0);
   if (cv.width !== W * s || cv.height !== H * s) { cv.width = W * s; cv.height = H * s; } const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(t, 0, 0, W * s, H * s);
 }
@@ -152,7 +154,27 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('stage').classList.contains('full')) full(false); });
 /* language: how the code looks. The reader needs no setting for it */
 $('lang').append(...self.Draw.LANGS.map(([id, name]) => el('option', { value: id, textContent: name }))); try { const l = localStorage.getItem('semaphore.lang'); if (self.Draw.LANGS.some(x => x[0] === l)) $('lang').value = l; } catch {}
-function langNote() { const l = $('lang').value, name = $('lang').selectedOptions[0]?.textContent, small = sender && l !== 'squares' && scale < self.Draw.MIN; say($('langnote'), small ? `There isn’t room to draw ${name} at this size, so it shows squares. Go full screen, or use less detail or fewer codes.` : l !== 'squares' ? `${self.Draw.LANGS.find(x => x[0] === l)?.[3] || ''} Any P-Wave reads this. In full color it needs the camera a little closer than squares do.`.trim() : ''); }
+function langNote() { const l = $('lang').value, name = $('lang').selectedOptions[0]?.textContent, small = sender && l !== 'squares' && scale < self.Draw.MIN; say($('langnote'), small ? l === 'abstract4' && !cfg().col ? 'There isn’t room for Abstract 4’s dots at this size, so its cells are square, in the picture’s colors. Go full screen, or use less detail or fewer codes.' : `There isn’t room to draw ${name} at this size, so it shows squares. Go full screen, or use less detail or fewer codes.` : l === 'abstract4' ? `${self.Draw.LANGS.find(x => x[0] === l)[3]} Any P-Wave reads this. ` + (cfg().col ? 'In full color the colors carry the message, so only the picture’s light and shade show. Choose Normal or Fast to see its colors.' : 'Bold shapes and colors show best; fine detail gets lost. The picture is only decoration: it isn’t locked, so anyone who sees the code sees it.') : l !== 'squares' ? `${self.Draw.LANGS.find(x => x[0] === l)?.[3] || ''} Any P-Wave reads this. In full color it needs the camera a little closer than squares do.`.trim() : ''); picShow(); }
+/* Abstract 4's picture: shrunk, and kept on this device only */
+function picShow() {
+  const four = $('lang').value === 'abstract4'; $('picbox').hidden = !four; if (!four) { say($('picmsg'), ''); return; } $('picback').hidden = !hasPic;
+  const L = self.Draw.look(72, 48), im = new ImageData(72, 48), px = new Uint32Array(im.data.buffer); for (let i = 0; i < px.length; i++) px[i] = (0xFF000000 | L.rgb[i * 3] | L.rgb[i * 3 + 1] << 8 | L.rgb[i * 3 + 2] << 16) >>> 0; $('picthumb').getContext('2d').putImageData(im, 0, 0);
+}
+function picSet(p, keep) {
+  self.Draw.picture(p); hasPic = !!p; lit = null;
+  if (keep) try { if (p) { let t = ''; for (let i = 0; i < p.d.length; i += 8190) t += btoa(String.fromCharCode(...p.d.subarray(i, i + 8190))); localStorage.setItem('semaphore.pic', p.w + ',' + p.h + ',' + t); } else localStorage.removeItem('semaphore.pic'); } catch {}
+}
+try { const [w, h, d] = (localStorage.getItem('semaphore.pic') || '').split(','); if (d) picSet({ w: +w, h: +h, d: Uint8Array.from(atob(d), c => c.charCodeAt(0)) }); } catch {}
+$('picfile').onchange = async () => {
+  const f = $('picfile').files[0]; $('picfile').value = ''; if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f), k = Math.min(1, 200 / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k)), cv = el('canvas', { width: w, height: h }), g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, w, h); bmp.close?.();
+    const im = g.getImageData(0, 0, w, h).data, d = new Uint8Array(w * h * 3); for (let i = 0, o = 0; i < im.length; i += 4) { d[o++] = im[i]; d[o++] = im[i + 1]; d[o++] = im[i + 2]; }
+    picSet({ w, h, d }, true); say($('picmsg'), ''); langNote(); xshow();
+  } catch { say($('picmsg'), 'Couldn’t open that as a picture. Try a JPEG or PNG.'); }
+};
+$('picback').onclick = () => { picSet(null, true); say($('picmsg'), ''); langNote(); xshow(); };
 $('lang').onchange = () => { try { localStorage.setItem('semaphore.lang', $('lang').value); } catch {} lit = null; langNote(); xshow(); };
 $('note').oninput = queue; $('pass').oninput = queue;
 $('lock').onchange = () => { $('passbox').hidden = $('lock').value !== 'pass'; encode(); };
@@ -170,11 +192,12 @@ $('still').onclick = async () => {
 let making = 0;
 const xo = () => { const c = cfg(), col = $('xl-col').checked && !(c.n === 1 && box && box.length + C.POVER <= C.capacity(c.v)); return { kind: ['gif', 'mp4', 'webm'].find(k => $('xk-' + k).checked), v: c.v, n: c.n, lang: $('lang').value, fps: $('xcalm').checked ? Math.min(5, c.fps) : c.fps, col, tall: $('xshape').value === 'tall', long: +$('xsize').value, ink: $('ink').value, paper: $('paper').value }; };
 function xshow() {
-  if (!$('xp').open || making) return; $('inks').hidden = $('xl-col').checked; const bad = $('xl-col').checked ? '' : self.Export.readable($('ink').value, $('paper').value);
+  if (!$('xp').open || making) return; const four = self.Draw.tinted($('lang').value, box ? xo().col : $('xl-col').checked); // Abstract 4 brings its own colors
+  $('inks').hidden = $('xl-col').checked || four; const bad = $('xl-col').checked || four ? '' : self.Export.readable($('ink').value, $('paper').value);
   say($('inkmsg'), bad === 'dark' ? 'Make the squares darker than the background, or cameras won’t find the code.' : bad === 'close' ? 'Those two colors are too close for a camera to tell apart.' : '');
   if (!box) { $('xest').textContent = 'Add a note or file first.'; $('xgo').disabled = true; return; }
   const e = self.Export.estimate(box, xo()); $('xwarn').hidden = xo().fps <= 5 || e.frames === 1; const big = e.bytes > 250e6; $('xgo').disabled = !!bad || big;
-  $('xest').textContent = `${e.w} by ${e.h}, ${e.frames === 1 ? 'one still picture' : dur(e.secs) + ' per loop'}, about ${size(Math.round(e.bytes))}. ` + (e.plain ? `There isn’t room for ${$('lang').selectedOptions[0].textContent} at this size, so it will be squares. Choose a larger size to keep it. ` : '') + (big ? 'That’s too big to make here. Use a smaller file, a smaller size, or full color.' : $('xl-col').checked ? 'Keep the original file: if a site shrinks it, full color stops working.' : 'Holds up well when sites squash it.');
+  $('xest').textContent = `${e.w} by ${e.h}, ${e.frames === 1 ? 'one still picture' : dur(e.secs) + ' per loop'}, about ${size(Math.round(e.bytes))}. ` + (e.plain ? four ? 'There isn’t room for Abstract 4’s dots at this size, so its cells will be square, in the picture’s colors. Choose a larger size for the dots. ' : `There isn’t room for ${$('lang').selectedOptions[0].textContent} at this size, so it will be squares. Choose a larger size to keep it. ` : four ? 'The colors come from the picture. ' : '') + (big ? 'That’s too big to make here. Use a smaller file, a smaller size, or full color.' : $('xl-col').checked ? 'Keep the original file: if a site shrinks it, full color stops working.' : four ? 'Holds up to most squashing by sites. Plain two-color squares hold up best.' : 'Holds up well when sites squash it.');
 }
 for (const i of ['xk-gif', 'xk-mp4', 'xk-webm', 'xl-bw', 'xl-col', 'ink', 'paper', 'xshape', 'xsize', 'xcalm']) $(i).addEventListener('input', xshow); $('xp').addEventListener('toggle', xshow);
 $('pairs').append(...[['Black on white', '#000000', '#ffffff'], ['Wine on cream', '#7a1020', '#fff1d6'], ['Plum on gold', '#4a0d5e', '#ffd97a'], ['Navy on ice', '#0b2a5b', '#d8f1ff'], ['Forest on lime', '#0f3d2a', '#d9f26b'], ['Ink on coral', '#26120f', '#ff9c84']].map(([n, i, p]) => { const b = el('button', { title: n, ariaLabel: n, onclick() { $('ink').value = i; $('paper').value = p; xshow(); } }); b.style.background = `linear-gradient(135deg, ${i} 50%, ${p} 50%)`; return b; }));

@@ -7,7 +7,7 @@ Named after the first wave to arrive in an earthquake, which is a compression wa
 - **Encryption:** AES-256-GCM. The key comes from a dialectic (a random 256-bit secret a group shares) or a passphrase (PBKDF2, 600,000 rounds).
 - **Dialectics** are stored encrypted with a key held in the phone's keystore, and are left out of backups.
 - **Works with the web page.** Same code, same dialectics.
-- **Languages:** the same code drawn as Squares, Dots, Diamonds or Blobs, or as one of the Abstracts: 1 is a drifting wave of swelling dots, 2 a weave of strokes, 3 a whorl of leaves. Abstract is the home for any design that isn't a plain shape; new ones get the next number. A language changes the look, never who can open it, and one reader understands them all. Each puts its ink on the middle of every dark cell, which is the only place a reader looks.
+- **Languages:** the same code drawn as Squares, Dots, Diamonds or Blobs, or as one of the Abstracts: 1 is a drifting wave of swelling dots, 2 a weave of strokes, 3 a whorl of leaves, and 4 paints the code with a picture, a dusk sky that is built in or one of your own (it stays on your device). Abstract is the home for any design that isn't a plain shape; new ones get the next number. A language changes the look, never who can open it, and one reader understands them all. Each puts its ink on the middle of every dark cell, which is the only place a reader looks.
 - **Saves codes as GIF, MP4 or WebM** to post or use in art. Two-color ones survive sites that shrink and compress; full-color ones need the original file.
 
 ## Flashing

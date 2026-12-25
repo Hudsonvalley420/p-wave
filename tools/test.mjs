@@ -38,6 +38,19 @@ for (const [lang, name] of Draw.LANGS) {
   }
   check(`language ${name} reads back, in two colors and in full color`, ok);
 }
+// Abstract 4 paints a two-color code with a picture. It must read back in those colors, whatever the picture: soft, or all hard edges.
+const flat = (w, h, f) => ({ w, h, d: Uint8Array.from({ length: w * h * 3 }, (_, i) => f((i / 3 | 0) % w, i / 3 / w | 0)[i % 3]) }), eight = [[0, 0, 0], [255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255]];
+const pictures = [['the built-in picture', null], ['a checkerboard', flat(200, 200, (x, y) => ((x / 6 | 0) + (y / 6 | 0)) & 1 ? [255, 255, 255] : [0, 0, 0])], ['blocks of pure color', flat(200, 200, (x, y) => eight[((x / 9 | 0) * 7 + (y / 9 | 0) * 13) % 8])], ['one pure red', flat(4, 4, () => [255, 0, 0])]];
+for (const [what, pic] of pictures) {
+  let ok = true; Draw.picture(pic);
+  for (const [v, cols, s] of [[25, 2, 4], [25, 2, 7], [8, 1, 10], [14, 2, 12], [5, 1, 6]]) {
+    const n = v * 4 + 17, p = Array.from({ length: cols }, () => C.rand(C.capacity(v))), r = Draw.raster(p.map(x => C.qr(x, v).m), n, cols, 1, false, s, 'abstract4'), out = new Uint32Array(r.w * r.h);
+    Draw.tint(r.px, r.w, r.h, s, Draw.look(r.w / s, r.h / s), out); const d = new Uint8ClampedArray(out.buffer);
+    for (const still of [false, true]) { const got = await Scan.scan(new ImageData(d, r.w, r.h), still); ok &&= p.every(x => got.some(y => same(x, y.bytes))); }
+  }
+  check(`Abstract 4 reads back in the colors of ${what}`, ok);
+}
+Draw.picture(null);
 // Exports: a GIF must hold the whole message. Unpacks the GIF here with a small decoder of its own.
 function gifPictures(b) {
   const le = i => b[i] | b[i + 1] << 8, n = 2 << (b[10] & 7), out = []; let p = 13 + n * 3; const pal = b.subarray(13, p);
@@ -50,8 +63,8 @@ function gifPictures(b) {
     out.push(new ImageData(px, w, h));
   } return out;
 }
-for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a0d5e', paper: '#ffd97a', tall: true }], ['full color', { col: true, v: 14, n: 2 }], ['Dots, full color', { col: true, v: 12, n: 1, lang: 'dots' }], ['Diamonds, two colors', { col: false, v: 12, n: 1, lang: 'diamonds' }], ['Abstract 1, full color', { col: true, v: 12, n: 1, lang: 'abstract1' }], ['Abstract 3, two colors', { col: false, v: 12, n: 1, lang: 'abstract3' }]]) {
-  const box = fill(2500), gif = new Uint8Array(await (await Export.make(box, { kind: 'gif', fps: 10, long: 400, ...o }, () => true)).arrayBuffer()), R = new C.Receiver();
+for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a0d5e', paper: '#ffd97a', tall: true }], ['full color', { col: true, v: 14, n: 2 }], ['Dots, full color', { col: true, v: 12, n: 1, lang: 'dots' }], ['Diamonds, two colors', { col: false, v: 12, n: 1, lang: 'diamonds' }], ['Abstract 1, full color', { col: true, v: 12, n: 1, lang: 'abstract1' }], ['Abstract 3, two colors', { col: false, v: 12, n: 1, lang: 'abstract3' }], ['Abstract 4, the built-in picture', { col: false, v: 12, n: 2, lang: 'abstract4' }], ['Abstract 4, a checkerboard', { col: false, v: 12, n: 1, lang: 'abstract4', pic: pictures[1][1] }], ['Abstract 4, full color', { col: true, v: 12, n: 1, lang: 'abstract4' }]]) {
+  Draw.picture(o.pic || null); const box = fill(2500), gif = new Uint8Array(await (await Export.make(box, { kind: 'gif', fps: 10, long: 400, ...o }, () => true)).arrayBuffer()), R = new C.Receiver();
   for (const im of gifPictures(gif)) for (const f of await Scan.scan(im, false)) { const q = C.Receiver.parse(f.bytes); if (q) R.add(q); }
   check(`GIF in ${name} holds the whole message`, R.done && same(R.done, box));
 }

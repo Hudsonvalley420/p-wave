@@ -44,6 +44,7 @@ main{max-width:1080px;margin:auto;padding:20px 16px 48px}
 
 <style>
 .two{display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}@media(min-width:820px){.two{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+#picthumb{width:72px;height:48px;border-radius:6px;border:1px solid var(--line);flex:none}
 #stage{background:#fff;border-radius:8px;display:grid;place-items:center;aspect-ratio:1;max-height:62vh;width:100%;overflow:hidden;position:relative}
 #stage canvas{image-rendering:pixelated;display:block}
 #stage.full{position:fixed;inset:0;z-index:9;border-radius:0;max-height:none;aspect-ratio:auto;height:100dvh;padding-bottom:64px}
@@ -68,6 +69,8 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <div id="filebox" hidden class="stackv"><label class="btn"><input type="file" id="file" class="vh">Choose a file (up to 20 MB)</label><p id="fileinfo" class="dim">No file chosen.</p></div>
 <div class="row"><label class="f half">Lock with<select id="lock"></select></label><label class="f half">Language<select id="lang"></select></label></div>
 <p id="langnote" class="dim" hidden></p>
+<div id="picbox" class="row" hidden><canvas id="picthumb" width="72" height="48" aria-hidden="true"></canvas><label class="btn"><input type="file" id="picfile" class="vh" accept="image/*">Choose a picture</label><button id="picback" hidden>Use the built-in picture</button></div>
+<p id="picmsg" class="err" hidden></p>
 <div id="passbox" hidden class="stackv"><label class="f">Passphrase<input id="pass" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="row"><button id="suggest">Suggest a strong one</button><span id="passnote" class="dim"></span></div></div>
 <div class="seg six" role="radiogroup" aria-label="Speed" id="presets"></div>
 <details><summary>Fine tuning</summary><div class="stackv">
