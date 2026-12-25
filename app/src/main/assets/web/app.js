@@ -111,7 +111,14 @@ function rebuild() {
   $('est').textContent = sender.K === 1 ? `${size(box.length)}, locked with ${label}. One clear look is enough.` : `${size(box.length)}, locked with ${label}. About ${dur(need / per / c.fps)} at best (${size(rate)} a second), longer when frames are missed. This preview is still: it starts moving in full screen.`;
   $('barinfo').textContent = $('est').textContent.split('. ')[1]; $('still').hidden = need > 24; resize(); lit = null; xshow();
 }
-function paint(cv, codes, cols, rows, col, s) {
+const LUT = { bw: Uint32Array.of(0xFFFFFFFF, 0xFF000000), col: Uint32Array.from({ length: 8 }, (_, i) => (0xFF000000 | (i & 1 ? 0 : 0xFF) | (i & 2 ? 0 : 0xFF00) | (i & 4 ? 0 : 0xFF0000)) >>> 0) };
+/* lang: how the cells are drawn (see draw.js). Squares take the quick path below */
+function paint(cv, codes, cols, rows, col, s, lang) {
+  if (self.Draw.usable(lang, s)) {
+    const r = self.Draw.raster(codes.map(c => c.m), codes[0].n, cols, rows, col, s, lang), t = col ? LUT.col : LUT.bw; if (cv.width !== r.w || cv.height !== r.h) { cv.width = r.w; cv.height = r.h; }
+    if (paint.im?.width !== r.w || paint.im.height !== r.h) { paint.im = new ImageData(r.w, r.h); paint.px = new Uint32Array(paint.im.data.buffer); }
+    const px = paint.px, src = r.px; for (let i = 0; i < src.length; i++) px[i] = t[src[i]]; cv.getContext('2d').putImageData(paint.im, 0, 0); return;
+  }
   const n = codes[0].n, W = cols * (n + Q) + Q, H = rows * (n + Q) + Q, im = new ImageData(W, H), px = new Uint32Array(im.data.buffer).fill(0xFFFFFFFF);
   codes.forEach(({ m }, i) => {
     const cell = col ? Math.floor(i / 3) : i, x0 = Q + (cell % cols) * (n + Q), y0 = Q + Math.floor(cell / cols) * (n + Q), kill = col ? ~(255 << (i % 3) * 8) : 0xFF000000;
@@ -124,13 +131,13 @@ let scale = 1;
 function resize() {
   if (!sender) return; const c = cfg(), st = $('stage'), full = st.classList.contains('full'), dpr = devicePixelRatio || 1, w = st.clientWidth * dpr, h = (st.clientHeight - (full ? 64 : 0)) * dpr, n = c.v * 4 + 17;
   let best = 0; for (let cols = 1; cols <= c.n; cols++) { if (c.n % cols && c.n !== 3) continue; const rows = Math.ceil(c.n / cols), s = Math.min(w / (cols * (n + Q) + Q), h / (rows * (n + Q) + Q)); if (s > best) { best = s; grid = [cols, rows]; } }
-  scale = Math.max(1, Math.floor(best)); const cv = $('code'), k = best < 1 ? best : scale; cv.style.width = (grid[0] * (n + Q) + Q) * k / dpr + 'px'; lit = null;
+  scale = Math.max(1, Math.floor(best)); langNote(); const cv = $('code'), k = best < 1 ? best : scale; cv.style.width = (grid[0] * (n + Q) + Q) * k / dpr + 'px'; lit = null;
 }
 new ResizeObserver(resize).observe($('stage'));
 function tick(t) {
   requestAnimationFrame(tick); if (!sender || $('p-send').hidden) return; const c = cfg(), gap = 1000 / c.fps; if (lit && (sender.K === 1 || !$('stage').classList.contains('full'))) return; // the preview stays still, and so does anything that fits in one code
   if (lit && t - last < gap - 4) return; last = lit && t - last < 2 * gap ? last + gap : t; lit = 1;
-  const codes = []; for (let i = c.n * (c.col ? 3 : 1); i--;) codes.push(C.qr(sender.packet(seq++), c.v)); paint($('code'), codes, ...grid, c.col, scale);
+  const codes = []; for (let i = c.n * (c.col ? 3 : 1); i--;) codes.push(C.qr(sender.packet(seq++), c.v)); paint($('code'), codes, ...grid, c.col, scale, $('lang').value);
 }
 requestAnimationFrame(tick);
 let wake = null; const awake = async on => { try { if (on) wake = await navigator.wakeLock.request('screen'); else { await wake?.release(); wake = null; } } catch {} };
@@ -143,6 +150,10 @@ $('fgo').onclick = () => { agree(); full(true); }; $('fno').onclick = () => $('f
 $('fcalm').onclick = () => { agree(); $('pre-0').click(); full(true); }; $('exit').onclick = () => full(false);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && $('stage').classList.contains('full')) full(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('stage').classList.contains('full')) full(false); });
+/* language: how the code looks. The reader needs no setting for it */
+$('lang').append(...self.Draw.LANGS.map(([id, name]) => el('option', { value: id, textContent: name }))); try { const l = localStorage.getItem('semaphore.lang'); if (self.Draw.LANGS.some(x => x[0] === l)) $('lang').value = l; } catch {}
+function langNote() { const l = $('lang').value, name = $('lang').selectedOptions[0]?.textContent, small = sender && l !== 'squares' && scale < self.Draw.MIN; say($('langnote'), small ? `There isn’t room to draw ${name} at this size, so it shows squares. Go full screen, or use less detail or fewer codes.` : l !== 'squares' ? 'Any P-Wave reads this. In full color it needs the camera a little closer than squares do.' : ''); }
+$('lang').onchange = () => { try { localStorage.setItem('semaphore.lang', $('lang').value); } catch {} lit = null; langNote(); xshow(); };
 $('note').oninput = queue; $('pass').oninput = queue;
 $('lock').onchange = () => { $('passbox').hidden = $('lock').value !== 'pass'; encode(); };
 const what = () => { $('notebox').hidden = $('w-file').checked; $('filebox').hidden = !$('w-file').checked; encode(); }; $('w-note').onchange = $('w-file').onchange = what;
@@ -151,13 +162,13 @@ $('suggest').onclick = () => { const A = 'abcdefghjkmnpqrstuvwxyz23456789'; let 
 $('still').onclick = async () => {
   const v = cfg().v, s = new C.Sender(box, C.capacity(v)), r = new C.Receiver(), codes = []; let i = 0;
   while (!r.done) { const p = s.packet(i++); r.add(C.Receiver.parse(p)); codes.push(C.qr(p, v)); }
-  const cols = Math.ceil(Math.sqrt(codes.length)), cv = document.createElement('canvas'); paint(cv, codes, cols, Math.ceil(codes.length / cols), false, 6);
+  const cols = Math.ceil(Math.sqrt(codes.length)), cv = document.createElement('canvas'); paint(cv, codes, cols, Math.ceil(codes.length / cols), false, 6, $('lang').value);
   cv.toBlob(b => save('p-wave.png', b, $('senderr')), 'image/png');
 };
 
 /* ---------- video and GIF ---------- */
 let making = 0;
-const xo = () => { const c = cfg(), col = $('xl-col').checked && !(c.n === 1 && box && box.length + C.POVER <= C.capacity(c.v)); return { kind: ['gif', 'mp4', 'webm'].find(k => $('xk-' + k).checked), v: c.v, n: c.n, fps: $('xcalm').checked ? Math.min(5, c.fps) : c.fps, col, tall: $('xshape').value === 'tall', long: +$('xsize').value, ink: $('ink').value, paper: $('paper').value }; };
+const xo = () => { const c = cfg(), col = $('xl-col').checked && !(c.n === 1 && box && box.length + C.POVER <= C.capacity(c.v)); return { kind: ['gif', 'mp4', 'webm'].find(k => $('xk-' + k).checked), v: c.v, n: c.n, lang: $('lang').value, fps: $('xcalm').checked ? Math.min(5, c.fps) : c.fps, col, tall: $('xshape').value === 'tall', long: +$('xsize').value, ink: $('ink').value, paper: $('paper').value }; };
 function xshow() {
   if (!$('xp').open || making) return; $('inks').hidden = $('xl-col').checked; const bad = $('xl-col').checked ? '' : self.Export.readable($('ink').value, $('paper').value);
   say($('inkmsg'), bad === 'dark' ? 'Make the squares darker than the background, or cameras won’t find the code.' : bad === 'close' ? 'Those two colors are too close for a camera to tell apart.' : '');

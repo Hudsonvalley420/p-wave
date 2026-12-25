@@ -7,6 +7,7 @@ Named after the first wave to arrive in an earthquake, which is a compression wa
 - **Encryption:** AES-256-GCM. The key comes from a dialectic (a random 256-bit secret a group shares) or a passphrase (PBKDF2, 600,000 rounds).
 - **Dialectics** are stored encrypted with a key held in the phone's keystore, and are left out of backups.
 - **Works with the web page.** Same code, same dialectics.
+- **Languages:** the same code drawn as Squares, Dots, Diamonds or Blobs. A language changes the look, never who can open it, and one reader understands them all. Each puts its ink on the middle of every dark cell, which is the only place a reader looks.
 - **Saves codes as GIF, MP4 or WebM** to post or use in art. Two-color ones survive sites that shrink and compress; full-color ones need the original file.
 
 ## Flashing
@@ -30,6 +31,7 @@ Without it each build gets a throwaway key, so updating means uninstalling first
 |---|---|
 | `app/src/main/assets/web/` | The app's screens and all the real work: codes, recovery, encryption. Also what the web page runs. |
 | `app/src/main/java/io/github/pwave/` | The Android shell: camera, key storage, Downloads, Share. |
+| `app/src/main/assets/web/draw.js` | The languages. A new one that keeps to the grid needs only a new shape here. |
 | `tools/test.mjs` | Checks run before every build: `node tools/test.mjs` |
 
 ## Borrowed parts

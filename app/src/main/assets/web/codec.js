@@ -180,13 +180,13 @@ const dataWords = v => (rawModules(v) >> 3) - ECW[v] * NBL[v];
 const capacity = v => dataWords(v) - (v < 10 ? 2 : 3);
 function layout(v) {
   if (layouts[v]) return layouts[v];
-  const n = v * 4 + 17, base = new Uint8Array(n * n), fn = new Uint8Array(n * n);
+  const n = v * 4 + 17, base = new Uint8Array(n * n), fn = new Uint8Array(n * n), kind = new Uint8Array(n * n), marks = []; // kind and marks: where the finder (1) and alignment (2) patterns sit, for drawing them in other styles
   const set = (x, y, d) => { if (x >= 0 && y >= 0 && x < n && y < n) { base[y * n + x] = d ? 1 : 0; fn[y * n + x] = 1; } };
   for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
-  for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)); set(cx + dx, cy + dy, d !== 2 && d !== 4); }
+  for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)); set(cx + dx, cy + dy, d !== 2 && d !== 4); if (d <= 3) kind[(cy + dy) * n + cx + dx] = 1; if (!d) marks.push([cx, cy, 1]); }
   if (v > 1) {
     const c = Math.floor(v / 7) + 2, step = v === 32 ? 26 : Math.ceil((n - 13) / (c * 2 - 2)) * 2, pos = [6]; for (let i = 0, p = n - 7; i < c - 1; i++, p -= step) pos.splice(1, 0, p);
-    pos.forEach((x, i) => pos.forEach((y, j) => { if ((!i && !j) || (!i && j === c - 1) || (i === c - 1 && !j)) return; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+    pos.forEach((x, i) => pos.forEach((y, j) => { if ((!i && !j) || (!i && j === c - 1) || (i === c - 1 && !j)) return; marks.push([x, y, 2]); for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { set(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); kind[(y + dy) * n + x + dx] = 2; } }));
   }
   const mask = 0; let rem = (1 << 3) | mask; const d5 = rem; for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
   const f = (d5 << 10 | rem) ^ 0x5412, bit = i => (f >>> i) & 1;
@@ -198,7 +198,7 @@ function layout(v) {
   for (const o of order) { const y = Math.floor(o / n), x = o % n; if ((x + y) % 2 === 0) base[o] = 1; } // mask pre-applied
   const ec = ECW[v]; let g = new Uint8Array(ec); g[ec - 1] = 1; let r = 1;
   for (let i = 0; i < ec; i++) { for (let j = 0; j < ec; j++) { g[j] = g[j] ? EXP[LOG[g[j]] + LOG[r]] : 0; if (j + 1 < ec) g[j] ^= g[j + 1]; } r = r << 1; if (r & 256) r ^= 0x11D; }
-  return layouts[v] = { n, base, order: Int32Array.from(order), glog: Array.from(g, x => x ? LOG[x] : -1) };
+  return layouts[v] = { n, kind, marks, base, order: Int32Array.from(order), glog: Array.from(g, x => x ? LOG[x] : -1) };
 }
 /* returns {n, m}: m[i] = 1 for a dark module */
 function qr(bytes, v) {
@@ -221,5 +221,5 @@ function qr(bytes, v) {
   for (let i = 0; i < bits; i++) if (out[i >> 3] >>> (7 - (i & 7)) & 1) m[ord[i]] ^= 1;
   return { n: L.n, m };
 }
-root.Codec = { seal, open, peek, keyId, hex, rand, Sender, Receiver, keyPacket, qr, capacity, need, POVER };
+root.Codec = { fixed: v => layout(v), seal, open, peek, keyId, hex, rand, Sender, Receiver, keyPacket, qr, capacity, need, POVER };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -66,7 +66,8 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <div class="seg" role="radiogroup" aria-label="What to send"><label><input type="radio" name="what" id="w-note" checked>Note</label><label><input type="radio" name="what" id="w-file">File</label></div>
 <label class="f" id="notebox">Note<textarea id="note" rows="4">Sample note: point another phone's P-Wave at this code.</textarea></label>
 <div id="filebox" hidden class="stackv"><label class="btn"><input type="file" id="file" class="vh">Choose a file (up to 20 MB)</label><p id="fileinfo" class="dim">No file chosen.</p></div>
-<label class="f">Lock with<select id="lock"></select></label>
+<div class="row"><label class="f half">Lock with<select id="lock"></select></label><label class="f half">Language<select id="lang"></select></label></div>
+<p id="langnote" class="dim" hidden></p>
 <div id="passbox" hidden class="stackv"><label class="f">Passphrase<input id="pass" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="row"><button id="suggest">Suggest a strong one</button><span id="passnote" class="dim"></span></div></div>
 <div class="seg six" role="radiogroup" aria-label="Speed" id="presets"></div>
 <details><summary>Fine tuning</summary><div class="stackv">
@@ -100,7 +101,7 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 </style>
 <section id="p-get" class="two" hidden>
 <div class="stackv">
-<h2>Receive</h2><p id="howto">Open the camera and line up the sender's codes. Nothing is collected until you press Start receiving, so take your time. Codes can flash quickly: if flashing affects you, ask the sender to use Calm.</p>
+<h2>Receive</h2><p id="howto">Open the camera and line up the sender's codes. Nothing is collected until you press Start receiving, so take your time. It reads every language by itself. Codes can flash quickly: if flashing affects you, ask the sender to use Calm.</p>
 <div id="view" hidden><video id="vid" playsinline muted></video></div>
 <label class="f">Listen for<select id="hear"></select></label>
 <div class="row"><button class="go" id="cam">Open camera</button><label class="btn"><input type="file" id="load" class="vh" accept="video/*,image/*">Load a video or picture</label></div>
@@ -161,6 +162,7 @@ label.f{display:grid;gap:5px;font-weight:600}details{border:1px solid var(--line
 <button id="shut">Close</button></div>
 </div>
 <script src="codec.js"></script>
+<script src="draw.js"></script>
 <script src="export.js"></script>
 <script src="app.js"></script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>

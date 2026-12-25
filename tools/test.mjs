@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const web = new URL('../app/src/main/assets/web/', import.meta.url), read = f => fs.readFileSync(new URL(f, web), 'utf8');
 globalThis.self = globalThis;
 globalThis.ImageData ??= class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
-for (const f of ['codec.js', 'export.js', 'zxing-wasm.js', 'scan.js']) (0, eval)(read(f));
+for (const f of ['codec.js', 'draw.js', 'export.js', 'zxing-wasm.js', 'scan.js']) (0, eval)(read(f));
 globalThis.ZXingWASM = (0, eval)(`(()=>{${read('zxing.js')};return typeof ZXingWASM==='undefined'?self.ZXingWASM:ZXingWASM})()`);
 const C = globalThis.Codec, same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 let failed = 0; const check = (name, ok) => { console.log(ok ? 'ok   ' : 'FAIL ', name); if (!ok) failed++; };
@@ -28,6 +28,16 @@ for (const [name, l, w] of [['passphrase', { pass: 'naïve café 12' }, { pass: 
 // A message sealed by the first release (then named Semaphore). It must open forever.
 const old = JSON.parse(fs.readFileSync(new URL('first-release.json', import.meta.url))), ub = s => new Uint8Array(Buffer.from(s, 'base64'));
 check('a message from the first release still opens', Buffer.from((await C.open(ub(old.box), { key: ub(old.key) })).data).toString() === old.text);
+// Languages: every way of drawing a code must read back with the one reader, small and large, in two colors and in full color.
+for (const [lang, name] of Draw.LANGS) {
+  let ok = true;
+  for (const col of [false, true]) for (const s of [4, 7]) {
+    const p = Array.from({ length: col ? 6 : 2 }, () => C.rand(C.capacity(25))), r = Draw.raster(p.map(x => C.qr(x, 25).m), 117, 2, 1, col, s, lang), d = new Uint8ClampedArray(r.w * r.h * 4).fill(255);
+    for (let i = 0; i < r.px.length; i++) { const v = r.px[i]; if (col) { if (v & 1) d[i * 4] = 0; if (v & 2) d[i * 4 + 1] = 0; if (v & 4) d[i * 4 + 2] = 0; } else if (v) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 0; }
+    const got = await Scan.scan(new ImageData(d, r.w, r.h), true); ok &&= p.every(x => got.some(y => same(x, y.bytes)));
+  }
+  check(`language ${name} reads back, in two colors and in full color`, ok);
+}
 // Exports: a GIF must hold the whole message. Unpacks the GIF here with a small decoder of its own.
 function gifPictures(b) {
   const le = i => b[i] | b[i + 1] << 8, n = 2 << (b[10] & 7), out = []; let p = 13 + n * 3; const pal = b.subarray(13, p);
@@ -40,7 +50,7 @@ function gifPictures(b) {
     out.push(new ImageData(px, w, h));
   } return out;
 }
-for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a0d5e', paper: '#ffd97a', tall: true }], ['full color', { col: true, v: 14, n: 2 }]]) {
+for (const [name, o] of [['two art colors', { col: false, v: 12, n: 2, ink: '#4a0d5e', paper: '#ffd97a', tall: true }], ['full color', { col: true, v: 14, n: 2 }], ['Dots, full color', { col: true, v: 12, n: 1, lang: 'dots' }], ['Diamonds, two colors', { col: false, v: 12, n: 1, lang: 'diamonds' }]]) {
   const box = fill(2500), gif = new Uint8Array(await (await Export.make(box, { kind: 'gif', fps: 10, long: 400, ...o }, () => true)).arrayBuffer()), R = new C.Receiver();
   for (const im of gifPictures(gif)) for (const f of await Scan.scan(im, false)) { const q = C.Receiver.parse(f.bytes); if (q) R.add(q); }
   check(`GIF in ${name} holds the whole message`, R.done && same(R.done, box));

@@ -13,14 +13,16 @@ function plan(box, o) { // o: {v, n, col, tall, fps}
   const cols = o.tall ? (o.n === 4 ? 2 : 1) : (o.n === 4 ? 2 : o.n), rows = Math.ceil(o.n / cols);
   return { S, per, side, cols, rows, W: cols * (side + Q) + Q, H: rows * (side + Q) + Q, least: S.K === 1 ? 1 : Math.ceil(C.need(S.K) * 1.1 / per) + 2 };
 }
-function draw(p, seq, col) {
-  const C = root.Codec, out = new Uint8Array(p.W * p.H), v = (p.side - 17) / 4;
+function draw(p, seq, col, s, lang) {
+  const C = root.Codec, v = (p.side - 17) / 4;
+  if (root.Draw.usable(lang, s)) { const list = []; for (let i = 0; i < p.per; i++) { const pk = p.S.packet(seq + i); p.R?.add(C.Receiver.parse(pk)); list.push(C.qr(pk, v).m); } const r = root.Draw.raster(list, p.side, p.cols, p.rows, col, s, lang); return { px: r.px, W: r.w, H: r.h, s: 1 }; } // drawn at full size
+  const out = new Uint8Array(p.W * p.H);
   for (let i = 0; i < p.per; i++) {
     const cell = col ? Math.floor(i / 3) : i, bit = col ? 1 << (i % 3) : 1, x0 = Q + (cell % p.cols) * (p.side + Q), y0 = Q + Math.floor(cell / p.cols) * (p.side + Q), pk = p.S.packet(seq + i), { m } = C.qr(pk, v);
     p.R?.add(C.Receiver.parse(pk));
     for (let y = 0, k = 0; y < p.side; y++) for (let x = 0, at = (y0 + y) * p.W + x0; x < p.side; x++, k++, at++) if (m[k]) out[at] |= bit;
   }
-  return out;
+  return { px: out, W: p.W, H: p.H, s };
 }
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const palette = o => o.col ? Array.from({ length: 8 }, (_, i) => [i & 1 ? 0 : 255, i & 2 ? 0 : 255, i & 4 ? 0 : 255]) : [rgb(o.paper || '#ffffff'), rgb(o.ink || '#000000')];
@@ -41,7 +43,7 @@ function lzw(px, W, H, s, bits) {
 }
 const le = n => [n & 255, n >> 8 & 255];
 function gifHead(w, h, pal) { const bits = pal.length === 8 ? 3 : 1; return new Uint8Array([...new TextEncoder().encode('GIF89a'), ...le(w), ...le(h), 0xF0 | bits - 1, 0, 0, ...pal.flat(), 0x21, 0xFF, 11, ...new TextEncoder().encode('NETSCAPE2.0'), 3, 1, 0, 0, 0]); }
-const gifFrame = (px, p, s, col, cs) => cat([new Uint8Array([0x21, 0xF9, 4, 4, ...le(cs), 0, 0, 0x2C, 0, 0, 0, 0, ...le(p.W * s), ...le(p.H * s), 0]), lzw(px, p.W, p.H, s, col ? 3 : 2)]);
+const gifFrame = (f, col, cs) => cat([new Uint8Array([0x21, 0xF9, 4, 4, ...le(cs), 0, 0, 0x2C, 0, 0, 0, 0, ...le(f.W * f.s), ...le(f.H * f.s), 0]), lzw(f.px, f.W, f.H, f.s, col ? 3 : 2)]);
 
 /* ---------- WebM ---------- */
 const num = (n, b) => { const o = new Uint8Array(b); for (let i = b - 1; i >= 0; i--) { o[i] = n % 256; n = Math.floor(n / 256); } return o; };
@@ -86,26 +88,26 @@ const gifGap = fps => Math.max(4, Math.round(100 / fps));
 /* what it will come to, before making it */
 function estimate(data, o) {
   const p = plan(data, o), s = scaleOf(o.kind, p, o.long), fps = o.kind === 'gif' ? 100 / gifGap(o.fps) : o.fps, secs = p.least / fps;
-  return { frames: p.least, secs, w: p.W * s, h: p.H * s, bytes: o.kind === 'gif' ? p.least * gifFrame(draw(p, 0, o.col), p, s, o.col, 7).length : secs * rate(o.kind, p, s, o) / 8 };
+  return { frames: p.least, secs, w: p.W * s, h: p.H * s, bytes: o.kind === 'gif' ? p.least * gifFrame(draw(p, 0, o.col, s, o.lang), o.col, 7).length : secs * rate(o.kind, p, s, o) / 8 };
 }
 /* o: {kind, v, n, col, tall, fps, long, ink, paper}; tick(share) may return false to stop */
 async function make(data, o, tick) {
   const p = plan(data, o), s = scaleOf(o.kind, p, o.long), pal = palette(o); p.R = new root.Codec.Receiver(); let i = 0;
-  const more = () => i < p.least || !p.R.done, next = () => draw(p, i++ * p.per, o.col), share = () => Math.min(0.99, i / p.least); // keeps going until the file can really be rebuilt from it
+  const more = () => i < p.least || !p.R.done, next = () => draw(p, i++ * p.per, o.col, s, o.lang), share = () => Math.min(0.99, i / p.least); // keeps going until the file can really be rebuilt from it
   if (o.kind === 'gif') {
     const parts = [gifHead(p.W * s, p.H * s, o.col ? pal : pal.concat([[0, 0, 0], [0, 0, 0]]).slice(0, 2))];
-    while (more()) { parts.push(gifFrame(next(), p, s, o.col, gifGap(o.fps))); if (i % 2 === 0) { await wait(); if (tick(share()) === false) return null; } }
+    while (more()) { parts.push(gifFrame(next(), o.col, gifGap(o.fps))); if (i % 2 === 0) { await wait(); if (tick(share()) === false) return null; } }
     parts.push(new Uint8Array([0x3B])); return new Blob(parts, { type: 'image/gif' });
   }
   const w = p.W * s + (p.W * s & 1), h = p.H * s + (p.H * s & 1), c = await pick(o.kind, w, h, rate(o.kind, p, s, o), o.fps); if (!c) throw new Error(o.kind === 'mp4' ? 'this device can’t make MP4. Try WebM or GIF.' : 'this device can’t make WebM. Try MP4 or GIF.');
-  const small = document.createElement('canvas'), big = document.createElement('canvas'); small.width = p.W; small.height = p.H; big.width = w; big.height = h;
-  const sg = small.getContext('2d'), g = big.getContext('2d', { alpha: false }), im = new ImageData(p.W, p.H), px = new Uint32Array(im.data.buffer), pal32 = pal.map(([r, gr, b]) => (r | gr << 8 | b << 16 | 0xFF000000) >>> 0); g.imageSmoothingEnabled = false; g.fillStyle = `rgb(${pal[0]})`; g.fillRect(0, 0, w, h);
+  const small = document.createElement('canvas'), big = document.createElement('canvas'), full = root.Draw.usable(o.lang, s), fw = full ? p.W * s : p.W, fh = full ? p.H * s : p.H; small.width = fw; small.height = fh; big.width = w; big.height = h;
+  const sg = small.getContext('2d'), g = big.getContext('2d', { alpha: false }), im = new ImageData(fw, fh), px = new Uint32Array(im.data.buffer), pal32 = pal.map(([r, gr, b]) => (r | gr << 8 | b << 16 | 0xFF000000) >>> 0); g.imageSmoothingEnabled = false; g.fillStyle = `rgb(${pal[0]})`; g.fillRect(0, 0, w, h);
   const list = []; let avcC = null, bad = null;
   const enc = new VideoEncoder({ output(k, m) { if (m?.decoderConfig?.description) { const d = m.decoderConfig.description; avcC = d instanceof ArrayBuffer ? new Uint8Array(d.slice(0)) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice(); } const b = new Uint8Array(k.byteLength); k.copyTo(b); list.push({ key: k.type === 'key', data: b }); }, error(e) { bad = e; } });
   enc.configure(c); const every = Math.max(1, Math.round(o.fps));
   try {
     while (more()) {
-      const f = next(); for (let k = 0; k < f.length; k++) px[k] = pal32[f[k]]; sg.putImageData(im, 0, 0); g.drawImage(small, 0, 0, p.W * s, p.H * s);
+      const f = next().px; for (let k = 0; k < f.length; k++) px[k] = pal32[f[k]]; sg.putImageData(im, 0, 0); g.drawImage(small, 0, 0, p.W * s, p.H * s);
       const vf = new VideoFrame(big, { timestamp: Math.round((i - 1) * 1e6 / o.fps), duration: Math.round(1e6 / o.fps) }); enc.encode(vf, { keyFrame: (i - 1) % every === 0 }); vf.close();
       do { await wait(); if (bad) throw bad; } while (enc.encodeQueueSize > 3); if (tick(share()) === false) return null;
     }
