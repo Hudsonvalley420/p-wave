@@ -15,7 +15,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Circle keys at rest: encrypted with a key that lives in the phone's keystore and can't be copied out of it. */
+/** Dialectics at rest: encrypted with a key that lives in the phone's keystore and can't be copied out of it. */
 final class KeyVault {
     private static final String ALIAS = "pwave-vault";
     private static final String CIPHER = "AES/GCM/NoPadding";
